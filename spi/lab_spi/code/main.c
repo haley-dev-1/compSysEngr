@@ -30,25 +30,59 @@ int main(int argc, char** argv) {
 		log("\t* %s (%i bits)\n", index2signal(w, i), w->widths[i]);
 	}
 	
-	while(next_edge() != inf) {
 	
-		// 
+	/* 
+	 * helper function: check next edge and signal at + accumulate time
+	 *	next edge returns time of next edge 
+	 * Called basically 24/7	
+	*/
 	
+	/*	
+	 * afer each transaction you make sure no infinity
+	*/
 	
-	}
-	
-	// cpha 0 cpol 0
-	
-	//while loop over infinity condition 
-		// next edge
-		// signal at 
-		// accumulate time 
-			// how much time
-			// next edge returns time of next edge 
+	//while(next_edge() != inf) {
+	 
+		/* if ((cpol == 0) && (cpha == 1)) {
+			log("read rising edge\n");
+			
+		} else if ( (cpol == 0)&&(cpol == 1) ) {
+			log("read falling edge\n");
+		} else if ( (cpol == 0)&&(cpol == 1) ) {
+			log("read falling edge\n");
+		} else if ( (cpol == 1)&&(cpol == 1) {
+			log("read rising edge\n");
+		} else {
+			log("Something is wrong\n");
+		}
+		
+		
+	if (next_edge() = inf) {
+	log ("we reached end of the waveform - no more spi to decode \n");	
 	
 	// afer each transaction you make sure no infinity
 	next_edge
-
 	free_waves(w);
+	 
+	*/
 	return 0;
 }
+
+
+/* Helper function 
+ * **** use next_edge and free_waves **** 
+ 
+ This function is a wrapper around the next_edge_idx() method, which
+ automatically looks up the signal and sample indices.
+ If no edge is found, then this function returns +Inf.
+ * float next_edge(waves* w, char* signal, float after, bool posedge, bool negedge);
+
+ Wrapper around signal_at_idx() which automatically uses signal2index() and
+ time2index() to retrieve appropriate indices for the given signal name
+ and timestamp
+ * uint32_t signal_at(waves* w, char* signal, float time);
+
+ * time2index(waves *w, float time);  
+
+*/
+int waveCheck(); 
