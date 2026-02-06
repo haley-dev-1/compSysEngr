@@ -1,3 +1,13 @@
+
+/*
+   Haley Lind & Michael Stewart 
+   CSCE491 Lab SPI Decoder 
+
+   This program takes in a waveform file from the lab and decodes the SPI transactions that took place.
+   It uses the provided waves library to parse the waveform and extract the relevant signals.
+   The program identifies the SPI mode (CPOL and CPHA) and then processes the SIP transactions.
+*/
+
 /*
  * Copyright 2021 Jason Bakos, Philip Conrad, Charles Daniels
  *
@@ -24,14 +34,14 @@ typedef struct {
 } transaction_state;
 
 static void tx_reset(transaction_state* tx) {
-	tx->active = false;
-	tx->header_done = false;
-	tx->is_write = false;
-	tx->is_stream = false;
-	tx->done = false;
-	tx->addr = 0;
-	tx->stream_len = 0;
-	tx->stream_count = 0;
+	tx -> active =false;
+	tx -> header_done = false;
+	tx -> is_write =false;
+	tx -> is_stream = false;
+	tx -> done = false;
+	tx -> addr=0;
+	tx -> stream_len=0;
+	tx -> stream_count=0;
 }
 
 static void tx_start(transaction_state* tx) {
@@ -40,25 +50,33 @@ static void tx_start(transaction_state* tx) {
 }
 
 static void tx_emit(transaction_state* tx) {
-	if (!tx->active || !tx->header_done) {
-		return;
+	if ((!tx->active) || (!tx->header_done)){
+		return; 
 	}
 
 	if (!tx->is_stream) {
+
 		if (tx->is_write) {
 			printf("WR %02x %02x\n", tx->addr, tx->stream_vals[0]);
-		} else {
+		} else 
+		{
 			printf("RD %02x %02x\n", tx->addr, tx->stream_vals[0]);
 		}
-	} else {
+	} 
+	else 
+	{
+
 		if (tx->is_write) {
 			printf("WR STREAM %02x", tx->addr);
-		} else {
+		} else 
+		{
 			printf("RD STREAM %02x", tx->addr);
 		}
+
 		for (uint8_t i = 0; i < tx->stream_count; i++) {
 			printf(" %02x", tx->stream_vals[i]);
 		}
+
 		printf("\n");
 	}
 	tx->done = true;
@@ -108,7 +126,6 @@ int main(int argc, char** argv) {
 	UNUSED(argc);
 	UNUSED(argv);
 
-
 	waves* w = parse_file(stdin);
 
 	float t0 = index2time(w, 0);
@@ -124,7 +141,7 @@ int main(int argc, char** argv) {
 	transaction_state tx;
 	tx_reset(&tx);
 
-	uint32_t ss_init = signal_at(w, "ss", t0) & 0x1;
+	uint32_t ss_init = signal_at(w,"ss", t0) & 0x1;
 	if (ss_init == 0) {
 		tx_start(&tx);
 	}
@@ -134,8 +151,8 @@ int main(int argc, char** argv) {
 	uint8_t bit_count = 0;
 
 	while (1) {
-		float next_sclk = next_edge(w, "sclk", t, sample_posedge, sample_negedge);
-		float next_ss = next_edge(w, "ss", t, true, true);
+		float next_sclk = next_edge(w,"sclk", t, sample_posedge, sample_negedge);
+		float next_ss = next_edge(w,"ss", t, true, true);
 
 		bool sclk_ok = isfinite(next_sclk);
 		bool ss_ok = isfinite(next_ss);
