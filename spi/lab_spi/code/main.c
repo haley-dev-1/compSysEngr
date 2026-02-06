@@ -135,17 +135,17 @@ int main(int argc, char** argv) {
 	UNUSED(argc);
 	UNUSED(argv);
 
-	waves* w = parse_file(stdin);
+	waves* w = parse_file(stdin); // a;ex said this was a pointer to the waves file thing from utils, so, yeah, keeping that  
 
 	float t0 = index2time(w, 0);
-	uint32_t cpol = signal_at(w, "cpol", t0) & 0x1;
+	uint32_t cpol = signal_at(w, "cpol", t0) & 0x1; 
 	uint32_t cpha = signal_at(w, "cpha", t0) & 0x1;
 
-	bool samp_posEdge = (cpol == cpha);
-	bool samp_negEdge = !samp_posEdge;
+	bool samp_posEdge = (cpol == cpha); // they  same 
+	bool samp_negEdge = !samp_posEdge; // they different
 
 
-	const float EPS = 0.00001f; 
+	const float epstime = 0.00001f; 
 	float t = t0;
 
 
@@ -158,8 +158,8 @@ int main(int argc, char** argv) {
 		startTX(&tx);
 	}
 
-	uint8_t cur_mosi = 0;
-	uint8_t cur_miso = 0;
+	uint8_t cur_mosi = 0;   // defaults
+	uint8_t cur_miso = 0; 
 	uint8_t bit_count = 0;
 
 	while (1) {
@@ -176,16 +176,19 @@ int main(int argc, char** argv) {
 		if (sclk_ok) {
 			if (!ss_ok || next_sclk <= next_ss) {
 				take_sclk = true;
-			}
+			}  
 		}
 
 		if (take_sclk) {
-			float sample_t = next_sclk + EPS;
-			if (tx.active && (signal_at(w, "ss", sample_t) & 0x1) == 0) {
+			float sample_t = next_sclk + epstime;
+			if (tx.active && (signal_at(w, "ss", sample_t) & 0x1) == 0) 
+			{
+				
 				uint8_t mosi_bit = signal_at(w, "mosi", sample_t) & 0x1;
 				uint8_t miso_bit = signal_at(w, "miso", sample_t) & 0x1;
-				cur_mosi =(uint8_t)((cur_mosi << 1) | (mosi_bit));
-				cur_miso =(uint8_t)((cur_miso << 1) | miso_bit);
+				cur_mosi =(uint8_t)((cur_mosi<<1) | (mosi_bit));
+				cur_miso = (uint8_t)((cur_miso<<1) | miso_bit);
+				
 				bit_count++;
 				if (bit_count == 8) {
 					txGetByte(&tx, cur_mosi, cur_miso);
@@ -194,25 +197,30 @@ int main(int argc, char** argv) {
 					bit_count = 0;
 				}
 			}
-			t = next_sclk + EPS;
+			t = next_sclk + epstime;  // epsilon added so we make sure we are actually going forward in time
 		} else {
-			uint32_t ss_val = signal_at(w, "ss", next_ss + EPS) & 0x1;
-			if (!tx.active && ss_val == 0) {
+			
+			uint32_t ss_val = signal_at(w, "ss", next_ss + epstime) & 0x1;
+			if ((!tx.active && ss_val)==0) {
 				startTX(&tx);
 				cur_mosi = 0;
 				cur_miso = 0;
 				bit_count = 0;
-			} else if (tx.active && ss_val == 1) {
+			} 
+
+			else if ( (tx.active && ss_val)== 1) {
 				reset_trans(&tx);
 				cur_mosi = 0;
+				
+				// cur_mosi -> 0; // no...? 
 				cur_miso = 0;
 				bit_count = 0;
 			}
-			t = next_ss + EPS;
+			t = next_ss + epstime;
 		}
 	}
 
-	free_waves(w);
+	free_waves(w); // recommended by waves.h and alex in l ab
 	return 0;
 }
 
