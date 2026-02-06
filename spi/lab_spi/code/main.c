@@ -21,6 +21,7 @@
 #include <math.h>
 #include "waves.h"
 
+// pretty sure we were instructed to not do this in lecture but i dont remember why ... also i've done it before in other projects so here we are
 typedef struct {
 	bool active;
 	bool header_done;
@@ -31,25 +32,27 @@ typedef struct {
 	uint8_t stream_len;
 	uint8_t stream_count;
 	uint8_t stream_vals[32];
-} transaction_state;
+} transState;
 
-static void tx_reset(transaction_state* tx) {
+// reset the trans to default values 
+static void reset_trans(transState* tx) {
 	tx -> active =false;
 	tx -> header_done = false;
 	tx -> is_write =false;
 	tx -> is_stream = false;
 	tx -> done = false;
+	// tx -> 
 	tx -> addr=0;
 	tx -> stream_len=0;
 	tx -> stream_count=0;
 }
 
-static void tx_start(transaction_state* tx) {
-	tx_reset(tx);
+static void startTX(transState* tx) {
+	reset_trans(tx);
 	tx->active = true;
 }
 
-static void tx_emit(transaction_state* tx) {
+static void emitTX(transState* tx) {
 	if ((!tx->active) || (!tx->header_done)){
 		return; 
 	}
@@ -65,7 +68,7 @@ static void tx_emit(transaction_state* tx) {
 	} 
 	else 
 	{
-
+		// if streaming?
 		if (tx->is_write) {
 			printf("WR STREAM %02x", tx->addr);
 		} else 
@@ -73,16 +76,18 @@ static void tx_emit(transaction_state* tx) {
 			printf("RD STREAM %02x", tx->addr);
 		}
 
+		// iterating through stream values and we print them to console 
 		for (uint8_t i = 0; i < tx->stream_count; i++) {
-			printf(" %02x", tx->stream_vals[i]);
+			printf(" %02x", tx->stream_vals[i]); // hi stdio :) 
 		}
 
+		
 		printf("\n");
 	}
 	tx->done = true;
 }
 
-static void tx_consume_byte(transaction_state* tx, uint8_t mosi, uint8_t miso) {
+static void txGetByte(transState* tx, uint8_t mosi, uint8_t miso) {
 	if (!tx->active || tx->done) {
 		return;
 	}
@@ -94,30 +99,34 @@ static void tx_consume_byte(transaction_state* tx, uint8_t mosi, uint8_t miso) {
 		tx->header_done = true;
 		return;
 	}
+	
 
+	/* if streaming */
 	if (!tx->is_stream) {
 		tx->stream_vals[0] = tx->is_write ? mosi : miso;
 		tx->stream_count = 1;
-		tx_emit(tx);
+		emitTX(tx);
 		return;
 	}
 
+	// get that stream length and make sure not 0
 	if (tx->stream_len == 0) {
 		tx->stream_len = mosi;
-		if (tx->stream_len > 32) {
-			panic("stream length exceeds 32 bytes\n");
+		if (tx->stream_len > 32) { // if greater than 32 we gotta do something bout that
+			panic("nope! can't do that ... too long\n");
 		}
 		if (tx->stream_len == 0) {
-			tx_emit(tx);
+			emitTX(tx); // if stream length is 0 we emit the transaction immediately since there are no stream bytes to read
 		}
 		return;
 	}
 
+	// if the stream count is less  than the length we're gonna have to basically buffer 
 	if (tx->stream_count < tx->stream_len) {
 		uint8_t val = tx->is_write ? mosi : miso;
 		tx->stream_vals[tx->stream_count++] = val;
 		if (tx->stream_count == tx->stream_len) {
-			tx_emit(tx);
+			emitTX(tx);
 		}
 	}
 }
@@ -132,18 +141,21 @@ int main(int argc, char** argv) {
 	uint32_t cpol = signal_at(w, "cpol", t0) & 0x1;
 	uint32_t cpha = signal_at(w, "cpha", t0) & 0x1;
 
-	bool sample_posedge = (cpol == cpha);
-	bool sample_negedge = !sample_posedge;
+	bool samp_posEdge = (cpol == cpha);
+	bool samp_negEdge = !samp_posEdge;
 
-	const float EPS = 1e-6f;
+
+	const float EPS = 0.00001f; 
 	float t = t0;
 
-	transaction_state tx;
-	tx_reset(&tx);
+
+	//** deref the trans state */
+	transState tx;
+	reset_trans(&tx);
 
 	uint32_t ss_init = signal_at(w,"ss", t0) & 0x1;
 	if (ss_init == 0) {
-		tx_start(&tx);
+		startTX(&tx);
 	}
 
 	uint8_t cur_mosi = 0;
@@ -151,15 +163,14 @@ int main(int argc, char** argv) {
 	uint8_t bit_count = 0;
 
 	while (1) {
-		float next_sclk = next_edge(w,"sclk", t, sample_posedge, sample_negedge);
-		float next_ss = next_edge(w,"ss", t, true, true);
+		float next_sclk = next_edge(w,"sclk", t, samp_posEdge, samp_negEdge);
+		float next_ss = next_edge(w,"ss",t,true,true);
 
 		bool sclk_ok = isfinite(next_sclk);
 		bool ss_ok = isfinite(next_ss);
 
-		if (!sclk_ok && !ss_ok) {
-			break;
-		}
+		//**  */
+		if (!sclk_ok && !ss_ok) { break; } // if theres no waveform in sight (no next edge) we break out of the loop 
 
 		bool take_sclk = false;
 		if (sclk_ok) {
@@ -169,14 +180,15 @@ int main(int argc, char** argv) {
 		}
 
 		if (take_sclk) {
-			if (tx.active && (signal_at(w, "ss", next_sclk) & 0x1) == 0) {
-				uint8_t mosi_bit = signal_at(w, "mosi", next_sclk) & 0x1;
-				uint8_t miso_bit = signal_at(w, "miso", next_sclk) & 0x1;
-				cur_mosi = (uint8_t)((cur_mosi << 1) | mosi_bit);
-				cur_miso = (uint8_t)((cur_miso << 1) | miso_bit);
+			float sample_t = next_sclk + EPS;
+			if (tx.active && (signal_at(w, "ss", sample_t) & 0x1) == 0) {
+				uint8_t mosi_bit = signal_at(w, "mosi", sample_t) & 0x1;
+				uint8_t miso_bit = signal_at(w, "miso", sample_t) & 0x1;
+				cur_mosi =(uint8_t)((cur_mosi << 1) | (mosi_bit));
+				cur_miso =(uint8_t)((cur_miso << 1) | miso_bit);
 				bit_count++;
 				if (bit_count == 8) {
-					tx_consume_byte(&tx, cur_mosi, cur_miso);
+					txGetByte(&tx, cur_mosi, cur_miso);
 					cur_mosi = 0;
 					cur_miso = 0;
 					bit_count = 0;
@@ -184,14 +196,14 @@ int main(int argc, char** argv) {
 			}
 			t = next_sclk + EPS;
 		} else {
-			uint32_t ss_val = signal_at(w, "ss", next_ss) & 0x1;
+			uint32_t ss_val = signal_at(w, "ss", next_ss + EPS) & 0x1;
 			if (!tx.active && ss_val == 0) {
-				tx_start(&tx);
+				startTX(&tx);
 				cur_mosi = 0;
 				cur_miso = 0;
 				bit_count = 0;
 			} else if (tx.active && ss_val == 1) {
-				tx_reset(&tx);
+				reset_trans(&tx);
 				cur_mosi = 0;
 				cur_miso = 0;
 				bit_count = 0;
