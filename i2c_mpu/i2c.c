@@ -1,0 +1,57 @@
+/* In this lab we will use the Arduino IDE’s I/O abstraction, i.e. the pinMode() and digitalWrite()
+functions, as opposed to low-level programming of the esp32 GPIO matrix and IO MUX. Also, assign
+constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21 and 22. */
+#include<stdio.h>;
+
+#define SCL 1
+#define SDA 2
+
+/* Next, set the pin mode of SCL to OUTPUT_OPEN_DRAIN: */
+pinMode(SCL, OUTPUT_OPEN_DRAIN);
+
+/* You can pulse the clock on this pin using the following code:
+1 digitalWrite(SCL, HIGH);
+2 delayMicroseconds(10);
+3 digitalWrite(SCL, LOW); */
+
+int main() {
+    
+    printf("Lab 2 - I2C protocol!");
+
+
+
+    return 0;
+}
+
+/* 
+I2C write to MPU-6050 (40 points):
+• (5) start bit: pull SDA low while SCL is high
+• (5) change SDA while SCL is low
+• (4) pulse SCL with each address bit in 7 cycles (0x68)
+• (4) pulse SCL with R/W bit set to 0
+• (4) read acknowledgement aer address and print message on NACK
+• (4) send register address in 8 cycles (0x6B)
+• (4) read acknowledgement aer address and print message on NACK
+• (5) send data to write in 8 cycles
+• (5) stop bit: pull SDA high while SCL is high
+I2C read from MPU-6050 (35 points):
+ transaction 1:
+• (0) start bit: pull SDA low while SCL is high
+• (0) change SDA while SCL is low
+• (0) pulse SCL with each address bit in 7 cycles (0x68)
+• (0) pulse SCL with R/W bit set to 0
+• (0) read acknowledgement aer address and print message on NACK
+• (0) send register address in 8 cycles (0x6B)
+• (0) read acknowledgement aer address and print message on NACK
+• (5) stop bit: pull SDA high while SCL is high
+ transaction 2:
+• (5) start bit: pull SDA low while SCL is high
+• (5) change SDA while SCL is low
+• (5) pulse SCL with each address bit (0x68)
+• (5) set R/W to 1
+• (5) read acknowledgement aer address and print message on NACK
+• (5) pulse SCL while reading data bits
+ Measuring angle (25 points)
+• (10) Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt
+• (5) Repeat every 1 second
+• (10) Demo*/
