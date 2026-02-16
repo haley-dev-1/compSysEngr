@@ -1,10 +1,28 @@
 /* In this lab we will use the Arduino IDE’s I/O abstraction, i.e. the pinMode() and digitalWrite()
 functions, as opposed to low-level programming of the esp32 GPIO matrix and IO MUX. Also, assign
 constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21 and 22. */
-#include<stdio.h>;
+#include<stdio.h>
+#include<Arduino.h>
+#include<math.h>
 
+// pins required
 #define SCL 1
 #define SDA 2
+
+// relevant registers
+#define MPUADDR 0x68
+
+// power management register for MPU 6050
+#define PWR_MGMT_REG 0x68 // todo: for this lab, we must set the resister go 0 on startup.
+
+// table 4: MPU6050 Accelerometer data registers
+#define X_ACCEL_15_8 0x3B
+#define X_ACCEL_7_0 0x3C
+#define Y_ACCEL_15_8 0x3D
+#define Y_ACCEL_7_0 0x3E
+#define Z_ACCEL_15_8 0x3F
+#define Z_ACCEL_7_0 0x3E
+
 
 /* Next, set the pin mode of SCL to OUTPUT_OPEN_DRAIN: */
 pinMode(SCL, OUTPUT_OPEN_DRAIN);
@@ -14,7 +32,21 @@ pinMode(SCL, OUTPUT_OPEN_DRAIN);
 2 delayMicroseconds(10);
 3 digitalWrite(SCL, LOW); */
 
-int main() {
+void setup() {
+
+    Serial.begin(115200);
+    delay(200);
+
+    pinMode(SCL, OUTPUT_OPEN_DRAIN);
+    sclHigh();
+
+    // idle SDA high
+    sdaDrive();
+    sdaHigh();
+
+} 
+
+void loop() {
     
     printf("Lab 2 - I2C protocol!");
 
