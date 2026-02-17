@@ -24,12 +24,13 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #define Z_ACCEL_7_0 0x3E
 
 /* Next, set the pin mode of SCL to OUTPUT_OPEN_DRAIN: */
-pinMode(SCL, OUTPUT_OPEN_DRAIN);
+// pinMode(SCL, OUTPUT_OPEN_DRAIN);
 
 /* You can pulse the clock on this pin using the following code:
 1 digitalWrite(SCL, HIGH);
 2 delayMicroseconds(10);
-3 digitalWrite(SCL, LOW); */
+3 digitalWrite(SCL, LOW); 
+*/
 
  int i2cStart() {
 
@@ -40,8 +41,14 @@ pinMode(SCL, OUTPUT_OPEN_DRAIN);
  }
 
   int i2cStop() {
-
     
+    // pull scl high
+    digitalWrite(SCL, HIGH);
+    delayMicroseconds(10);
+
+    // pull sda high
+    digitalWrite(SDA, HIGH);
+    delayMicroseconds(10);
     
     printf("i2c stop worked");
     return 0; // no error
@@ -52,10 +59,12 @@ void setup_power_mgmt() {
 
     // --- per lab instructions: write the power management (PWR_MGMT_REG) register to 0 ----
     i2cStart(); // starts tarnsaction
-    i2cWriteByte(MPU_ADDR << 1);   // write mode (r/w = 0 means a "write" in i2c)
+    i2cWriteByte(MPU_ADDR << 1);   // write mode (r/w = 0 means a "write" in i2c) & MPU_ADDR << 1 puts us in write mode
     i2cWriteByte(PWR_MGMT_REG); // 9-16: master sends register address (0x6B: PWR_MGMT_REG)
-    i2cWriteByte(0x00); // 18-25 master sends 0 to slave 
+    i2cWriteByte(0x00); // 18-25 master sends 0 to slave, per lab instructions (set the power management register to 0)
     i2cStop();  // stop transaction
+
+    printf("power management setup worked");
 
     return;
 }
