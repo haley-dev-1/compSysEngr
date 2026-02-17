@@ -6,8 +6,8 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #include<math.h>
 
 // pins required
-#define SCL 1
-#define SDA 2
+#define SCL 21
+#define SDA 22
 
 // relevant registers
 #define MPUADDR 0x68
@@ -23,7 +23,6 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #define Z_ACCEL_15_8 0x3F
 #define Z_ACCEL_7_0 0x3E
 
-
 /* Next, set the pin mode of SCL to OUTPUT_OPEN_DRAIN: */
 pinMode(SCL, OUTPUT_OPEN_DRAIN);
 
@@ -31,6 +30,23 @@ pinMode(SCL, OUTPUT_OPEN_DRAIN);
 1 digitalWrite(SCL, HIGH);
 2 delayMicroseconds(10);
 3 digitalWrite(SCL, LOW); */
+
+ int i2cStart() {
+
+    printf("i2c worked This worked");
+
+    return 0; // no error
+
+ }
+
+  int i2cStop() {
+
+    
+    
+    printf("i2c stop worked");
+    return 0; // no error
+
+ }
 
 void setup_power_mgmt() {
 
@@ -66,7 +82,7 @@ void loop() {
 
     // continuous reading of X,Y,Z x2 registers shall occur here...
 
-    // continuous angle computations will occur here...
+    // continuous angle computations will occur heCAre...
     /* atan2(accel_x, accel_y) to compute the angle in radians that 
     the X-Y plan is tiled, relative to vertical (pointing up). 
     You can multiply this value by the built-in constant 
@@ -76,6 +92,7 @@ void loop() {
     ZY = atan2(accel_x, accel_y); 
 
     // print those values to console ...
+    printf(XY, XZ, ZY%d, XY, XZ, YZ)
     
     sleep(1000); // "repeat every 1 second" per Measuring angle part of rubric
 }
