@@ -32,7 +32,21 @@ pinMode(SCL, OUTPUT_OPEN_DRAIN);
 2 delayMicroseconds(10);
 3 digitalWrite(SCL, LOW); */
 
+void setup_power_mgmt() {
+
+    // --- per lab instructions: write the power management (PWR_MGMT_REG) register to 0 ----
+    i2cStart(); // starts tarnsaction
+    i2cWriteByte(MPU_ADDR << 1);   // write mode (r/w = 0 means a "write" in i2c)
+    i2cWriteByte(PWR_MGMT_REG); // 9-16: master sends register address (0x6B: PWR_MGMT_REG)
+    i2cWriteByte(0x00); // 18-25 master sends 0 to slave 
+    i2cStop();  // stop transaction
+
+    return;
+}
+
 void setup() {
+
+    printf("Lab 2 - I2C protocol!");
 
     Serial.begin(115200);
     delay(200);
@@ -48,11 +62,22 @@ void setup() {
 
 void loop() {
     
-    printf("Lab 2 - I2C protocol!");
+    // ------ Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt -------
 
+    // continuous reading of X,Y,Z x2 registers shall occur here...
 
+    // continuous angle computations will occur here...
+    /* atan2(accel_x, accel_y) to compute the angle in radians that 
+    the X-Y plan is tiled, relative to vertical (pointing up). 
+    You can multiply this value by the built-in constant 
+    RAD_TO_DEG to convert to degrees */
+    XY = atan2(accel_x, accel_y);
+    XZ = atan2(accel_x, accel_z);
+    ZY = atan2(accel_x, accel_y); 
 
-    return 0;
+    // print those values to console ...
+    
+    sleep(1000); // "repeat every 1 second" per Measuring angle part of rubric
 }
 
 /* 
