@@ -6,8 +6,10 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #include<math.h>
 
 // pins required
-#define SCL 21
-#define SDA 22
+#define SCL 1
+#define SDA 2
+
+
 
 // relevant registers
 #define MPUADDR 0x68
@@ -24,7 +26,6 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #define Z_ACCEL_7_0 0x3E
 
 /* Next, set the pin mode of SCL to OUTPUT_OPEN_DRAIN: */
-// pinMode(SCL, OUTPUT_OPEN_DRAIN);
 
 /* You can pulse the clock on this pin using the following code:
 1 digitalWrite(SCL, HIGH);
@@ -32,15 +33,22 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 3 digitalWrite(SCL, LOW); 
 */
 
- int i2cStart() {
+  // start sequence for i2c transaction, per lab instructions: pull SDA low while SCL is high
+void i2c_start(void){ 
 
-    printf("i2c worked This worked");
+    // pull scl high
+    digitalWrite(SCL, HIGH); 
+    delayMicroseconds(10);
+    
+    // pull sda low while scl is high
+    digitalWrite(SDA, LOW); 
+    delayMicroseconds(10);
 
-    return 0; // no error
+    printf("i2c start worked");
+  
+  }
 
- }
-
-  int i2cStop() {
+int i2cStop() {
     
     // pull scl high
     digitalWrite(SCL, HIGH);
@@ -50,8 +58,15 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
     digitalWrite(SDA, HIGH);
     delayMicroseconds(10);
     
-    printf("i2c stop worked");
+    printf("i2c stop - worked");
     return 0; // no error
+
+ }
+
+ int i2cWrite() {
+
+    pinMode(SDA, OUTPUT_OPEN_DRAIN);
+    digitalWrite(SDA, LOW);
 
  }
 
@@ -72,16 +87,15 @@ void setup_power_mgmt() {
 void setup() {
 
     printf("Lab 2 - I2C protocol!");
-
     Serial.begin(115200);
-    delay(200);
 
-    pinMode(SCL, OUTPUT_OPEN_DRAIN);
-    sclHigh();
-
-    // idle SDA high
-    sdaDrive();
-    sdaHigh();
+    pinMode(SCL, OUTPUT_OPEN_DRAIN); // per directions... set using Arduino I/O instead of GPIO abtraction
+    
+    // we need sda and scl high per i2c spec. We set them here initially.
+    pinMode(SDA, OUTPUT_OPEN_DRAIN); // "need to change the
+mode of SDA to INPUT_PULLUP when receiving on this pin and to OUTPUT_OPEN_DRAIN when transmitting on this pin"
+    digitalWrite(SCL, HIGH);
+    digitalWrite(SDA, HIGH);
 
 } 
 
@@ -89,16 +103,12 @@ void loop() {
     
     // ------ Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt -------
 
-    // continuous reading of X,Y,Z x2 registers shall occur here...
+    float XY = i2cRead();
 
     // continuous angle computations will occur heCAre...
-    /* atan2(accel_x, accel_y) to compute the angle in radians that 
-    the X-Y plan is tiled, relative to vertical (pointing up). 
-    You can multiply this value by the built-in constant 
-    RAD_TO_DEG to convert to degrees */
-    XY = atan2(accel_x, accel_y);
-    XZ = atan2(accel_x, accel_z);
-    ZY = atan2(accel_x, accel_y); 
+    XY = atan2f(accel_x, accel_y) * RAD_TO_DEG;
+    XZ = atan2f(accel_x, accel_z) * RAD_TO_DEG;
+    ZY = atan2f(accel_z, accel_y) * RAD_TO_DEG; 
 
     // print those values to console ...
     printf(XY, XZ, ZY%d, XY, XZ, YZ)
@@ -138,3 +148,4 @@ I2C read from MPU-6050 (35 points):
 • (10) Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt
 • (5) Repeat every 1 second
 • (10) Demo*/
+
