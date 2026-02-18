@@ -18,7 +18,7 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #define MPU_ADDR 0x68
 
 // power management register for MPU 6050
-#define PWR_MGMT_REG 0x68 // todo: for this lab, we must set the resister go 0 on startup.
+#define PWR_MGMT_REG 0x6B // todo: for this lab, we must set the resister go 0 on startup.
 
 // table 4: MPU6050 Accelerometer data registers
 #define X_ACCEL_15_8 0x3B // ladder bits of X
@@ -26,7 +26,12 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #define Y_ACCEL_15_8 0x3D //  ladder bits of Y
 #define Y_ACCEL_7_0 0x3E //  lesser bits of Y 
 #define Z_ACCEL_15_8 0x3F // ladder bits of Z
-#define Z_ACCEL_7_0 0x3E // lesser bits of Z
+#define Z_ACCEL_7_0 0x40 // lesser bits of Z
+
+// This probably won't work but im curious how to get both parts of accel in one piece, the twos complement thing from the doc is prolly the documnt but I no wanna :(
+
+
+
 
 /* You can pulse the clock on this pin using the following code:
 1 digitalWrite(SCL, HIGH);
@@ -34,6 +39,8 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 3 digitalWrite(SCL, LOW); */
 
 void i2c_start(void){ // start sequence 
+  pinMode(SDA, OUTPUT_OPEN_DRAIN);
+  pinMode(SCL, OUTPUT_OPEN_DRAIN);
   digitalWrite(SDA, HIGH);       
   delayMicroseconds(10);
   digitalWrite(SCL, HIGH); 
@@ -48,9 +55,9 @@ void i2c_stop(void) // stop bit sequence
 {
   digitalWrite(SDA, LOW);           
   delayMicroseconds(10);
-  digitalWrite(SCL, LOW); 
+  digitalWrite(SCL, HIGH); 
   delayMicroseconds(10);
-  digitalWrite(SDA, LOW);
+  digitalWrite(SDA, HIGH);
   delayMicroseconds(10);
 }
 
@@ -82,68 +89,93 @@ char value, data=0;
     digitalWrite(SCL, LOW); 
   } 
 
-  pinMode(SDA, OUTPUT);
+  pinMode(SDA, OUTPUT_OPEN_DRAIN);
   if(ack) digitalWrite(SDA, LOW);
   else digitalWrite(SDA, HIGH); 
   digitalWrite(SCL, HIGH);
   delayMicroseconds(5);      // give time to send bit 
   digitalWrite(SCL,LOW); 
+  delayMicroseconds(5);
 
   pinMode(SDA, INPUT_PULLUP);
   return data;
 }
 
+
+// adding some delays here since the writes have kinda undefined behavior
 bool write(unsigned char data){
-  char value;
-  static bool data2; // just on or off 
+  char value;// just on or off 
     for(value=8; value; value--) {
-      if(data2&0x80) digitalWrite(SDA, HIGH);
+      if(data & 0x80) digitalWrite(SDA, HIGH);
       else digitalWrite(SDA, LOW);
       
+      delayMicroseconds(5);
       digitalWrite(SCL, HIGH);
-      data2 <<= 1;
+      delayMicroseconds(5);
+      data <<= 1;
       digitalWrite(SCL, LOW);
+      delayMicroseconds(5);
   }
   
   pinMode(SDA, INPUT_PULLUP);
   digitalWrite(SCL, HIGH);
   delayMicroseconds(5);
-  data2 = digitalRead(SDA);          // possible ACK bit
+  data = digitalRead(SDA);          // possible ACK bit
   digitalWrite(SCL, LOW);
-  return data2;
+  pinMode(SDA, OUTPUT_OPEN_DRAIN);
+  return data;
 }
 
 void setup() {
     printf("Lab 2 - I2C protocol!");
-
+    
     Serial.begin(115200);
     delayMicroseconds(150);
 
     pinMode(SDA, OUTPUT_OPEN_DRAIN);
     pinMode(SCL, OUTPUT_OPEN_DRAIN);
+
     digitalWrite(SCL, HIGH); 
     digitalWrite(SDA, HIGH);
+    setup_power_mgmt();
+    delay(100); // allow some time for the IMU to 'wake up' 
 } 
 
-/* void loop() {
-    
-    // ------ Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt -------
+// arduino has to have a loop, I guess its like a main for c++
+void loop() {
 
-    // continuous reading of X,Y,Z x2 registers shall occur here...
+  // clean bus before cycle and read so no junk readings
+    digitalWrite(SCL, HIGH);
+    digitalWrite(SDA, HIGH);
+    delayMicroseconds(10);
 
-    // continuous angle computations will occur here...
-    atan2(accel_x, accel_y) to compute the angle in radians that 
-    the X-Y plan is tiled, relative to vertical (pointing up). 
-    You can multiply this value by the built-in constant 
-    RAD_TO_DEG to convert to degrees 
-    XY = atan2(accel_x, accel_y);
-    XZ = atan2(accel_x, accel_z);
-    ZY = atan2(accel_x, accel_y); 
+    i2c_start();
+    write(MPU_ADDR << 1);        // write mode
+    write(X_ACCEL_15_8);         // starting at 0x3B
+    i2c_stop();
+// x acceleration is split via two 8 bit registers, I think the rubric hints at using 2's complement to express this in one 8 bit number 
+// this will also have to be constantly calculated
 
+// running into some issues with timing and junk readings happening after a certain number of cycles so adding some delay around to get timing right 
+    delayMicroseconds(10);
+
+    i2c_start();
+    write((MPU_ADDR << 1) | 1);  // read mode
+    int16_t accel_x = (int16_t)((receive(1) << 8) | receive(1));
+    int16_t accel_y = (int16_t)((receive(1) << 8) | receive(1));
+    int16_t accel_z = (int16_t)((receive(1) << 8) | receive(0)); // NACK on last
+    i2c_stop(); //XY, XZ, and YZ tilt -------
+
+    // Calculate angles
+    float XY = atan2(accel_x, accel_y) * RAD_TO_DEG;
+    float XZ = atan2(accel_x, accel_z) * RAD_TO_DEG;
+    float YZ = atan2(accel_y, accel_z) * RAD_TO_DEG;
+
+    Serial.printf("XY: %.2f  XZ: %.2f  YZ: %.2f degrees\n", XY, XZ, YZ);
     // print those values to console ...
     
-    sleep(1000); // "repeat every 1 second" per Measuring angle part of rubric
-} */
+    delay(1000); // "repeat every 1 second" per Measuring angle part of rubric
+} 
 
 /* 
 I2C write to MPU-6050 (40 points):
@@ -176,4 +208,5 @@ I2C read from MPU-6050 (35 points):
  Measuring angle (25 points)
 • (10) Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt
 • (5) Repeat every 1 second
-• (10) Demo*/
+• (10) Demo
+*/
