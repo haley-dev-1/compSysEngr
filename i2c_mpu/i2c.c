@@ -6,35 +6,34 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #include<math.h>
 
 // pins required
-#define SCL 1
-#define SDA 2
-
-
+// *** FIX *** changed to 21 and 22 per lab instructions and ESP32S3 compatibility
+#define SCL 22
+#define SDA 21
 
 // relevant registers
-#define MPUADDR 0x68
+// *** FIX *** renamed to MPU_ADDR to match your usage later
+#define MPU_ADDR 0x68
 
 // power management register for MPU 6050
-#define PWR_MGMT_REG 0x68 // todo: for this lab, we must set the resister go 0 on startup.
+// *** FIX *** correct register address
+#define PWR_MGMT_REG 0x6B
 
 // table 4: MPU6050 Accelerometer data registers
-#define X_ACCEL_15_8 0x3B
-#define X_ACCEL_7_0 0x3C
-#define Y_ACCEL_15_8 0x3D
-#define Y_ACCEL_7_0 0x3E
-#define Z_ACCEL_15_8 0x3F
-#define Z_ACCEL_7_0 0x3E
+#define X_ACCEL_15_8 0x3B // accel_xout_h
+#define X_ACCEL_7_0 0x3C // accel_xout_l
+#define Y_ACCEL_15_8 0x3D // accel_yout_h
+#define Y_ACCEL_7_0 0x3E // accel_yout_l
+#define Z_ACCEL_15_8 0x3F //accel_zout_h 
+#define Z_ACCEL_7_0 0x40 //accel_zout_l
 
-/* Next, set the pin mode of SCL to OUTPUT_OPEN_DRAIN: */
+// *** FIX *** needed for conversion to g units
+#define ACCEL_SCALE_2G 16384.0
 
-/* You can pulse the clock on this pin using the following code:
-1 digitalWrite(SCL, HIGH);
-2 delayMicroseconds(10);
-3 digitalWrite(SCL, LOW); 
-*/
-
-  // start sequence for i2c transaction, per lab instructions: pull SDA low while SCL is high
+// start sequence for i2c transaction, per lab instructions: pull SDA low while SCL is high
 void i2c_start(void){ 
+
+    pinMode(SDA, OUTPUT_OPEN_DRAIN); // *** FIX ***
+    pinMode(SCL, OUTPUT_OPEN_DRAIN); // *** FIX ***
 
     // pull scl high
     digitalWrite(SCL, HIGH); 
@@ -44,7 +43,11 @@ void i2c_start(void){
     digitalWrite(SDA, LOW); 
     delayMicroseconds(10);
 
-    printf("i2c start worked");
+    // then pull scl low to begin transmission
+    digitalWrite(SCL, LOW); // *** FIX ***
+    delayMicroseconds(10);
+
+    Serial.println("i2c start worked"); // *** FIX ***
   
   }
 
@@ -58,63 +61,198 @@ int i2cStop() {
     digitalWrite(SDA, HIGH);
     delayMicroseconds(10);
     
-    printf("i2c stop - worked");
+    Serial.println("i2c stop - worked"); // *** FIX ***
     return 0; // no error
 
  }
 
- int i2cWrite() {
+
+// *** FIX *** IMPLEMENTED this (required for your program)
+bool i2cWriteByte(unsigned char data) {
 
     pinMode(SDA, OUTPUT_OPEN_DRAIN);
-    digitalWrite(SDA, LOW);
 
- }
+    for(int i=0;i<8;i++){
+
+        // send MSB first
+        if(data & 0x80)
+            digitalWrite(SDA, HIGH);
+        else
+            digitalWrite(SDA, LOW);
+
+        delayMicroseconds(5);
+
+        // pulse clock
+        digitalWrite(SCL, HIGH);
+        delayMicroseconds(5);
+
+        digitalWrite(SCL, LOW);
+        delayMicroseconds(5);
+
+        data <<=1;
+    }
+
+    // read ACK
+    pinMode(SDA, INPUT_PULLUP);
+
+    digitalWrite(SCL, HIGH);
+    delayMicroseconds(5);
+
+    bool ack = !digitalRead(SDA);
+
+    digitalWrite(SCL, LOW);
+
+    pinMode(SDA, OUTPUT_OPEN_DRAIN);
+
+    if(!ack)
+        Serial.println("NACK received");
+
+    return ack;
+}
+
+
+// *** FIX *** IMPLEMENTED this (required for your program)
+unsigned char i2cReadByte(bool ack){
+
+    unsigned char data=0;
+
+    pinMode(SDA, INPUT_PULLUP);
+
+    for(int i=0;i<8;i++){
+
+        digitalWrite(SCL, HIGH);
+        delayMicroseconds(5);
+
+        data <<=1;
+
+        if(digitalRead(SDA))
+            data |=1;
+
+        digitalWrite(SCL, LOW);
+        delayMicroseconds(5);
+    }
+
+    // send ACK or NACK
+
+    pinMode(SDA, OUTPUT_OPEN_DRAIN);
+
+    if(ack)
+        digitalWrite(SDA, LOW);
+    else
+        digitalWrite(SDA, HIGH);
+
+    digitalWrite(SCL, HIGH);
+    delayMicroseconds(5);
+
+    digitalWrite(SCL, LOW);
+    delayMicroseconds(5);
+
+    digitalWrite(SDA, HIGH);
+
+    return data;
+}
+
+
 
 void setup_power_mgmt() {
 
     // --- per lab instructions: write the power management (PWR_MGMT_REG) register to 0 ----
-    i2cStart(); // starts tarnsaction
-    i2cWriteByte(MPU_ADDR << 1);   // write mode (r/w = 0 means a "write" in i2c) & MPU_ADDR << 1 puts us in write mode
-    i2cWriteByte(PWR_MGMT_REG); // 9-16: master sends register address (0x6B: PWR_MGMT_REG)
-    i2cWriteByte(0x00); // 18-25 master sends 0 to slave, per lab instructions (set the power management register to 0)
+    i2c_start(); // starts tarnsaction
+
+    i2cWriteByte(MPU_ADDR << 1);   // write mode
+
+    i2cWriteByte(PWR_MGMT_REG); 
+
+    i2cWriteByte(0x00); 
+
     i2cStop();  // stop transaction
 
-    printf("power management setup worked");
+    Serial.println("power management setup worked");
 
     return;
 }
 
+// Read exactly one MPU register (simple, not optimized)
+uint8_t mpuReadRegister(uint8_t reg)
+{
+    uint8_t value;
+
+    i2c_start();
+
+    i2cWriteByte((MPU_ADDR << 1) | 0);   // slave addr + write
+
+    i2cWriteByte(reg);                    // register address
+
+    i2c_start();                          // repeated start
+
+    i2cWriteByte((MPU_ADDR << 1) | 1);   // slave addr + read
+
+    value = i2cReadByte(false);          // read one byte, NACK (last byte)
+
+    i2cStop();
+
+    return value;
+}
+
+
 void setup() {
 
-    printf("Lab 2 - I2C protocol!");
     Serial.begin(115200);
 
-    pinMode(SCL, OUTPUT_OPEN_DRAIN); // per directions... set using Arduino I/O instead of GPIO abtraction
+    Serial.println("Lab 2 - I2C protocol!");
+
+    pinMode(SCL, OUTPUT_OPEN_DRAIN); 
     
-    // we need sda and scl high per i2c spec. We set them here initially.
-    pinMode(SDA, OUTPUT_OPEN_DRAIN); // "need to change the
-mode of SDA to INPUT_PULLUP when receiving on this pin and to OUTPUT_OPEN_DRAIN when transmitting on this pin"
+    pinMode(SDA, OUTPUT_OPEN_DRAIN); 
+    
     digitalWrite(SCL, HIGH);
     digitalWrite(SDA, HIGH);
 
+    setup_power_mgmt(); // *** FIX ***
 } 
 
 void loop() {
     
     // ------ Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt -------
 
-    float XY = i2cRead();
+    // reset each loop
+    digitalWrite(SCL, HIGH);
+    digitalWrite(SDA, HIGH);
 
-    // continuous angle computations will occur heCAre...
-    XY = atan2f(accel_x, accel_y) * RAD_TO_DEG;
-    XZ = atan2f(accel_x, accel_z) * RAD_TO_DEG;
-    ZY = atan2f(accel_z, accel_y) * RAD_TO_DEG; 
+    delayMicroseconds(10);
 
-    // print those values to console ...
-    printf(XY, XZ, ZY%d, XY, XZ, YZ)
+    // start build i2c message
+    uint8_t ax_h = mpuReadRegister(X_ACCEL_15_8);
+    uint8_t ax_l = mpuReadRegister(X_ACCEL_7_0);
+    uint8_t ay_h = mpuReadRegister(Y_ACCEL_15_8);
+    uint8_t ay_l = mpuReadRegister(Y_ACCEL_7_0);
+    uint8_t az_h = mpuReadRegister(Z_ACCEL_15_8);
+    uint8_t az_l = mpuReadRegister(Z_ACCEL_7_0);
+
+    // combine high+low into signed 16-bit raw values
+    int16_t ax_raw = (int16_t)((ax_h << 8) | ax_l);
+    int16_t ay_raw = (int16_t)((ay_h << 8) | ay_l);
+    int16_t az_raw = (int16_t)((az_h << 8) | az_l);
+
+    // convert to g units
+    float accel_x = ax_raw / ACCEL_SCALE_2G;
+    float accel_y = ay_raw / ACCEL_SCALE_2G;
+    float accel_z = az_raw / ACCEL_SCALE_2G;
+
+    // angles in degrees
+    float XY = atan2f(accel_x, accel_y) * RAD_TO_DEG;
+    float XZ = atan2f(accel_x, accel_z) * RAD_TO_DEG;
+    float YZ = atan2f(accel_y, accel_z) * RAD_TO_DEG;
+
     
-    sleep(1000); // "repeat every 1 second" per Measuring angle part of rubric
+    // print those values to console ...
+    Serial.printf("XY=%.2f XZ=%.2f YZ=%.2f\n", XY, XZ, YZ);
+
+
+    
+    delay(1000); // *** FIX *** Arduino uses delay not sleep
 }
+
 
 /* 
 I2C write to MPU-6050 (40 points):
@@ -148,4 +286,3 @@ I2C read from MPU-6050 (35 points):
 • (10) Read and convert accel_x, accel_y, and accel_z to XY, XZ, and YZ tilt
 • (5) Repeat every 1 second
 • (10) Demo*/
-
