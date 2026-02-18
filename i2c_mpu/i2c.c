@@ -1,3 +1,8 @@
+/*
+ * Work done by haley lind and michael stewart
+ * csce491 project 2 - i2c protocol with IMU (gyro + accel) w/ arduino (not gpio - pinmode and digitalwrite)
+ */
+
 /* In this lab we will use the Arduino IDE’s I/O abstraction, i.e. the pinMode() and digitalWrite()
 functions, as opposed to low-level programming of the esp32 GPIO matrix and IO MUX. Also, assign
 constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21 and 22. */
