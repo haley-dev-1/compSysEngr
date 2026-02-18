@@ -6,16 +6,13 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #include<math.h>
 
 // pins required
-// *** FIX *** changed to 21 and 22 per lab instructions and ESP32S3 compatibility
-#define SCL 22
-#define SDA 21
+#define SCL 1
+#define SDA 2
 
 // relevant registers
-// *** FIX *** renamed to MPU_ADDR to match your usage later
 #define MPU_ADDR 0x68
 
 // power management register for MPU 6050
-// *** FIX *** correct register address
 #define PWR_MGMT_REG 0x6B
 
 // table 4: MPU6050 Accelerometer data registers
@@ -26,14 +23,16 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #define Z_ACCEL_15_8 0x3F //accel_zout_h 
 #define Z_ACCEL_7_0 0x40 //accel_zout_l
 
-// *** FIX *** needed for conversion to g units
+// needed for conversion to g units
 #define ACCEL_SCALE_2G 16384.0
 
 // start sequence for i2c transaction, per lab instructions: pull SDA low while SCL is high
 void i2c_start(void){ 
 
-    pinMode(SDA, OUTPUT_OPEN_DRAIN); // *** FIX ***
-    pinMode(SCL, OUTPUT_OPEN_DRAIN); // *** FIX ***
+    // pinMode(SDA, OUTPUT_OPEN_DRAIN); 
+    // pinMode(SCL, OUTPUT_OPEN_DRAIN); 
+    pinMode(SDA, OUTPUT);
+    pinMode(SCL, OUTPUT);
 
     // pull scl high
     digitalWrite(SCL, HIGH); 
@@ -44,10 +43,10 @@ void i2c_start(void){
     delayMicroseconds(10);
 
     // then pull scl low to begin transmission
-    digitalWrite(SCL, LOW); // *** FIX ***
+    digitalWrite(SCL, LOW); 
     delayMicroseconds(10);
 
-    Serial.println("i2c start worked"); // *** FIX ***
+    Serial.println("i2c start worked"); 
   
   }
 
@@ -61,13 +60,12 @@ int i2cStop() {
     digitalWrite(SDA, HIGH);
     delayMicroseconds(10);
     
-    Serial.println("i2c stop - worked"); // *** FIX ***
+    Serial.println("i2c stop - worked");
     return 0; // no error
 
  }
 
-
-// *** FIX *** IMPLEMENTED this (required for your program)
+/// writing a byte with i2c
 bool i2cWriteByte(unsigned char data) {
 
     pinMode(SDA, OUTPUT_OPEN_DRAIN);
@@ -110,8 +108,7 @@ bool i2cWriteByte(unsigned char data) {
     return ack;
 }
 
-
-// *** FIX *** IMPLEMENTED this (required for your program)
+// i2c read byte
 unsigned char i2cReadByte(bool ack){
 
     unsigned char data=0;
@@ -177,17 +174,24 @@ uint8_t mpuReadRegister(uint8_t reg)
 {
     uint8_t value;
 
+    // transaction 1: write register address
+
     i2c_start();
 
-    i2cWriteByte((MPU_ADDR << 1) | 0);   // slave addr + write
+    i2cWriteByte((MPU_ADDR << 1) | 0);
 
-    i2cWriteByte(reg);                    // register address
+    i2cWriteByte(reg);
 
-    i2c_start();                          // repeated start
+    i2cStop();    // *** ADD THIS ***
 
-    i2cWriteByte((MPU_ADDR << 1) | 1);   // slave addr + read
 
-    value = i2cReadByte(false);          // read one byte, NACK (last byte)
+    // transaction 2: read register
+
+    i2c_start();
+
+    i2cWriteByte((MPU_ADDR << 1) | 1);
+
+    value = i2cReadByte(false);
 
     i2cStop();
 
@@ -195,9 +199,14 @@ uint8_t mpuReadRegister(uint8_t reg)
 }
 
 
+
 void setup() {
 
+    delay(1000);
+
     Serial.begin(115200);
+
+    delay(1000);
 
     Serial.println("Lab 2 - I2C protocol!");
 
@@ -208,7 +217,7 @@ void setup() {
     digitalWrite(SCL, HIGH);
     digitalWrite(SDA, HIGH);
 
-    setup_power_mgmt(); // *** FIX ***
+    setup_power_mgmt();
 } 
 
 void loop() {
@@ -248,9 +257,7 @@ void loop() {
     // print those values to console ...
     Serial.printf("XY=%.2f XZ=%.2f YZ=%.2f\n", XY, XZ, YZ);
 
-
-    
-    delay(1000); // *** FIX *** Arduino uses delay not sleep
+    delay(1000); 
 }
 
 
