@@ -6,24 +6,27 @@ constants to assign the pins we use for the I2C channel to the MPU-6050, pins 21
 #include<math.h>
 
 // pins required
+// do we have to digital write these? 
 #define SCL 1
 #define SDA 2
+
+
 #define SCL_IN digitalRead(SCL) 
 #define SDA_IN digitalRead(SDA)
 
 // relevant registers
-#define MPUADDR 0x68
+#define MPU_ADDR 0x68
 
 // power management register for MPU 6050
 #define PWR_MGMT_REG 0x68 // todo: for this lab, we must set the resister go 0 on startup.
 
 // table 4: MPU6050 Accelerometer data registers
-#define X_ACCEL_15_8 0x3B
-#define X_ACCEL_7_0 0x3C
-#define Y_ACCEL_15_8 0x3D
-#define Y_ACCEL_7_0 0x3E
-#define Z_ACCEL_15_8 0x3F
-#define Z_ACCEL_7_0 0x3E
+#define X_ACCEL_15_8 0x3B // ladder bits of X
+#define X_ACCEL_7_0 0x3C //  lesser bits of X
+#define Y_ACCEL_15_8 0x3D //  ladder bits of Y
+#define Y_ACCEL_7_0 0x3E //  lesser bits of Y 
+#define Z_ACCEL_15_8 0x3F // ladder bits of Z
+#define Z_ACCEL_7_0 0x3E // lesser bits of Z
 
 /* You can pulse the clock on this pin using the following code:
 1 digitalWrite(SCL, HIGH);
@@ -54,11 +57,11 @@ void i2c_stop(void) // stop bit sequence
 void setup_power_mgmt() {
 
     // --- per lab instructions: write the power management (PWR_MGMT_REG) register to 0 ----
-    i2cStart(); // starts tarnsaction
-    i2cWriteByte(MPU_ADDR << 1);   // write mode (r/w = 0 means a "write" in i2c)
-    i2cWriteByte(PWR_MGMT_REG); // 9-16: master sends register address (0x6B: PWR_MGMT_REG)
-    i2cWriteByte(0x00); // 18-25 master sends 0 to slave 
-    i2cStop();  // stop transaction
+    i2c_start(); // starts tarnsaction
+    write(MPU_ADDR << 1);   // write mode (r/w = 0 means a "write" in i2c)
+    write(PWR_MGMT_REG); // 9-16: master sends register address (0x6B: PWR_MGMT_REG)
+    write(0x00); // 18-25 master sends 0 to slave 
+    i2c_stop();  // stop transaction
 
     return;
 }
@@ -92,13 +95,13 @@ char value, data=0;
 
 bool write(unsigned char data){
   char value;
-  static bit data2;
+  static bool data2; // just on or off 
     for(value=8; value; value--) {
       if(data2&0x80) digitalWrite(SDA, HIGH);
       else digitalWrite(SDA, LOW);
       
       digitalWrite(SCL, HIGH);
-      d <<= 1;
+      data2 <<= 1;
       digitalWrite(SCL, LOW);
   }
   
@@ -116,7 +119,7 @@ void setup() {
     Serial.begin(115200);
     delayMicroseconds(150);
 
-    pinMode(SCL, OUTPUT_OPEN_DRAIN);
+    pinMode(SDA, OUTPUT_OPEN_DRAIN);
     pinMode(SCL, OUTPUT_OPEN_DRAIN);
     digitalWrite(SCL, HIGH); 
     digitalWrite(SDA, HIGH);
