@@ -51,22 +51,23 @@ void i2c_start(void){
     digitalWrite(SCL, LOW); 
     delayMicroseconds(10);
 
-    Serial.println("i2c start worked"); 
+    // Serial.println("i2c start worked"); 
   
   }
 
-int i2cStop() {
+void i2cStop() {
     
-    // pull scl high
-    digitalWrite(SCL, HIGH);
-    delayMicroseconds(10);
+  pinMode(SDA, OUTPUT);       // or OUTPUT_OPEN_DRAIN if you prefer
+  digitalWrite(SDA, LOW);     // ensure low first
+  delayMicroseconds(10);
 
-    // pull sda high
-    digitalWrite(SDA, HIGH);
-    delayMicroseconds(10);
-    
-    Serial.println("i2c stop - worked");
-    return 0; // no error
+  digitalWrite(SCL, HIGH);
+  delayMicroseconds(10);
+
+  digitalWrite(SDA, HIGH);    // STOP: SDA rises while SCL high
+  delayMicroseconds(10);
+
+  // Serial.println("i2c stop - worked");
 
  }
 
@@ -117,7 +118,6 @@ bool i2cWriteByte(unsigned char data) {
 unsigned char i2cReadByte(bool ack){
 
     unsigned char data=0;
-
     pinMode(SDA, INPUT_PULLUP);
 
     for(int i=0;i<8;i++){
@@ -138,10 +138,12 @@ unsigned char i2cReadByte(bool ack){
 
     pinMode(SDA, OUTPUT_OPEN_DRAIN);
 
-    if(ack)
+    if(ack) {
         digitalWrite(SDA, LOW);
-    else
+    }
+    else {
         digitalWrite(SDA, HIGH);
+    }
 
     digitalWrite(SCL, HIGH);
     delayMicroseconds(5);
@@ -175,29 +177,21 @@ void setup_power_mgmt() {
 }
 
 // Read exactly one MPU register (simple, not optimized)
-uint8_t mpuReadRegister(uint8_t reg)
-{
+uint8_t mpuReadRegister(uint8_t reg){
     uint8_t value;
 
     // transaction 1: write register address
 
     i2c_start();
-
     i2cWriteByte((MPU_ADDR << 1) | 0);
-
     i2cWriteByte(reg);
-
-    i2cStop();    // *** ADD THIS ***
+    i2cStop();  
 
 
     // transaction 2: read register
-
     i2c_start();
-
     i2cWriteByte((MPU_ADDR << 1) | 1);
-
     value = i2cReadByte(false);
-
     i2cStop();
 
     return value;
@@ -210,13 +204,11 @@ void setup() {
     delay(1000);
 
     Serial.begin(115200);
-
     delay(1000);
 
     Serial.println("Lab 2 - I2C protocol!");
 
     pinMode(SCL, OUTPUT_OPEN_DRAIN); 
-    
     pinMode(SDA, OUTPUT_OPEN_DRAIN); 
     
     digitalWrite(SCL, HIGH);
@@ -248,19 +240,20 @@ void loop() {
     int16_t ay_raw = (int16_t)((ay_h << 8) | ay_l);
     int16_t az_raw = (int16_t)((az_h << 8) | az_l);
 
-    // convert to g units
+    // convert to g units (you already do this)
     float accel_x = ax_raw / ACCEL_SCALE_2G;
     float accel_y = ay_raw / ACCEL_SCALE_2G;
     float accel_z = az_raw / ACCEL_SCALE_2G;
 
-    // angles in degrees
-    float XY = atan2f(accel_x, accel_y) * RAD_TO_DEG;
-    float XZ = atan2f(accel_x, accel_z) * RAD_TO_DEG;
-    float YZ = atan2f(accel_y, accel_z) * RAD_TO_DEG;
+    // --- angles that match the lab expectation ---
+    float xy_mag = sqrtf(accel_x*accel_x + accel_y*accel_y);
 
+    float XY = -atan2f(accel_z, xy_mag)*RAD_TO_DEG;
+    float XZ = atan2f(accel_y, accel_z)*RAD_TO_DEG;
+    float YZ = atan2f(accel_x, accel_z)*RAD_TO_DEG;
     
     // print those values to console ...
-    Serial.printf("XY=%.2f XZ=%.2f YZ=%.2f\n", XY, XZ, YZ);
+    Serial.printf("XY angle: %0.2f degrees, XZ angle: %0.2f degrees, YZ angle: %0.2f degrees\n", XY, XZ, YZ);
 
     delay(1000); 
 }
