@@ -20,6 +20,10 @@
 #define RMT_INT_CLR_REG 0x6001607C // clear the interrupt indicating completion
 #define RMT_RAM 0x60016800 // array of 25 values to define output pattern
 
+// for LEDC PWM Control, in function send_LEDC_PWM. Check LEDC's int_raw_reg to see if we must update PWM value..
+
+
+
 /*
 To write to registers, use REG_WRITE(REG_ADDRESS, DATA);
 To read from registers, use REG_READ(REG_ADDRESS);
@@ -105,13 +109,52 @@ void setup_LEDC() {
     REG_CLR_BIT(LEDC_CH0_CONF0_REG, (0x3<<9)); // set LEDC_TIMER_SEL_CH0 to 0
     REG_SET_BIT(LEDC_CH0_CONF0_REG, (1<<4)); // set LEDC_PARA_UP_CH0 (bit 4) to 1
     
+    // there are more instructions about sending information ...
+    
     Serial.println("[SET-UP COMPLETE] Set-up for LEDC complete...");
 }
 
-/* that updates the PWM output. The parameter initial is a flag that specifies if this is the first time
-the PWM is being output, and sample is the sample (duty cycle value) to output. The function
-should check the LEDC_INT_RAW_REG to determine if it is time to update the PWM value. If not,
-the function should return without writing to any peripherals unless the initial flag is set. */
+static void send_LEDC_PWM(uint32_t sample) {
+    // In LEDC_INT_RAW_REG (0x00C0) and LEDC_INT_CLR_REG (0x00CC):
+        // The LEDC_TIMER0_OVF_INT_RAW bit in the LEDC_INT_RAW_REG indicates 
+        // that the counter associated with the LEDC channel overflowed and 
+        // that one period of the PWM signal just completed. When this bit 
+        // is set, clear it by writing the LEDC_TIMER0_OVF_INT_CLR.
+    // In the LEDC_CHn_DUTY_REG (0x0008 + 0x14*n), n: 0-7.:
+                // LEDC_CH0_DUTY_REG 0x0008
+        // Write the duty cycle into the whole bits of the LEDC_CHn_DUTY_REG. 
+        // Be sure to shi the whole bits by 4 bits to the le to set its 
+        // fraction bits to 0. In the LEDC_CH0_CONF0_REG (shown above), set 
+        // the LEDC_PARA_UP_CH0 bit.
+    // In LEDC_CH0_CONF1_REG (0x000C + 0x14*n), n: 0-7: 0x000C + 0x14*n = 0x000C  
+        // In the LEDC_CH0_CONF1_REG, set the LEDC_DUTY_START_CH0 bit.
+
+     // wait until one PWM period completes
+    while ((REG32(LEDC_INT_RAW_REG) & LEDC_TIMER0_OVF_INT_RAW_BIT) == 0u) {
+    }
+
+    // clear that interrupt flag
+    REG32(LEDC_INT_CLR_REG) = LEDC_TIMER0_OVF_INT_CLR_BIT;
+
+    // write duty value, shifted left 4 bits
+    REG32(LEDC_CH0_DUTY_REG) = (sample << 4);
+
+    // commit parameter update
+    REG32(LEDC_CH0_CONF0_REG) |= LEDC_PARA_UP_CH0_BIT;
+
+    // start duty update
+    REG32(LEDC_CH0_CONF1_REG) |= LEDC_DUTY_START_CH0_BIT;
+
+
+}
+
+/* UPDATES THE PWM OUTPUT... 
+    PARAMETERS:
+        - initial is a flag that specifies if this is the first time the PWM is being output
+        - sample is the sample (duty cycle value) to output. 
+    The function should check the LEDC_INT_RAW_REG to determine if it is time to update the PWM value. 
+    If not, the function should return without writing to any peripherals unless the initial flag is set. 
+    */
 void update_PWM (uint32_t initial,uint32_t sample) {
 
 }
