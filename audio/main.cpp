@@ -26,7 +26,6 @@
 #define LEDC_CH0_CONF0_REG 0x60019000 //idle value, enable, select timer
 #define LEDC_CH0_CONF1_REG 0x6001900C //commits configuration changes
 #define LEDC_CH0_DUTY_REG 0x60019008 // duty cycle
-#define LEDC_INT_RAW_REG 0x600190C0 //interrupt status
 #define LEDC_INT_CLR_REG 0x600190CC //clear interrupt
 #define GPIO_FUNC14_OUT_SEL_CFG_REG 0x6000458C
 #define GPIO_FUNC33_OUT_SEL_CFG_REG 0x600045D8
@@ -103,7 +102,6 @@ void build_single_led_pattern(uint32_t targetLedIndex, uint32_t rgbColor);
 void build_meter_led_pattern(uint32_t activeLedCount, uint32_t meterColor, uint32_t peakLedIndex);
 void clear_led_strip();
 uint32_t pack_rgb(uint8_t redValue, uint8_t greenValue, uint8_t blueValue);
-uint32_t color_wheel(uint8_t wheelPosition);
 uint32_t compute_level_color(float normalizedAudioLevel);
 uint8_t apply_brightness_limit(uint8_t rawChannelValue);
 void encode_rgb_to_rmt(uint32_t rgbColor, rmt_data_t *encodedOutput);
@@ -366,22 +364,6 @@ void clear_led_strip() {
 
 uint32_t pack_rgb(uint8_t redValue, uint8_t greenValue, uint8_t blueValue) {
   return ((uint32_t)redValue << 16) | ((uint32_t)greenValue << 8) | (uint32_t)blueValue;
-}
-
-uint32_t color_wheel(uint8_t wheelPosition) {
-  wheelPosition = 255U - wheelPosition;
-
-  if (wheelPosition < 85U) {
-    return pack_rgb(255U - wheelPosition * 3U, 0U, wheelPosition * 3U);
-  }
-
-  if (wheelPosition < 170U) {
-    wheelPosition -= 85U;
-    return pack_rgb(0U, wheelPosition * 3U, 255U - wheelPosition * 3U);
-  }
-
-  wheelPosition -= 170U;
-  return pack_rgb(wheelPosition * 3U, 255U - wheelPosition * 3U, 0U);
 }
 
 uint32_t compute_level_color(float normalizedAudioLevel) {
