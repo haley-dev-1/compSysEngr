@@ -28,35 +28,38 @@
 #if HAS_AUDIO_ARRAY
 #define AUDIO_SAMPLE_RATE sampleRate
 #else
-#define AUDIO_SAMPLE_RATE 16000 // alex said 16000 is ideal
+#define AUDIO_SAMPLE_RATE 16000
 #endif
 
-static uint32_t sample_period_us;
-static rmt_data_t led_frame[NUM_LEDS * 24];
+static uint32_t g_audioSamplePeriodUs;
+static rmt_data_t g_ledEncodedFrame[NUM_LEDS * 24];
 
-void setup_LEDC();
 void setup_RMT();
-void play_square_wave_once(float frequency_hz, uint32_t duration_ms);
+void setup_LEDC();
+void update_PWM(uint8_t pwmValue);
+void transmit_led_signals();
+
+void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs);
 void play_audio_array_once();
 void stop_audio_output();
 
-void build_single_led_frame(uint32_t active_index, uint32_t color);
-void build_meter_frame(uint32_t lit_count, uint32_t color, uint32_t peak_index);
-void send_led_frame();
-void clear_leds();
-uint32_t make_color(uint8_t r, uint8_t g, uint8_t b);
-uint32_t wheel_color(uint8_t pos);
-uint32_t level_color(float normalized_level);
-uint8_t scale_brightness(uint8_t channel_value);
-void encode_color_to_rmt(uint32_t color, rmt_data_t *out);
-void run_setup_stage();
-float sample_to_level(uint8_t sample);
+void build_single_led_pattern(uint32_t targetLedIndex, uint32_t rgbColor);
+void build_meter_led_pattern(uint32_t activeLedCount, uint32_t meterColor, uint32_t peakLedIndex);
+void clear_led_strip();
+
+uint32_t pack_rgb(uint8_t redValue, uint8_t greenValue, uint8_t blueValue);
+uint32_t color_wheel(uint8_t wheelPosition);
+uint32_t compute_level_color(float normalizedAudioLevel);
+uint8_t apply_brightness_limit(uint8_t rawChannelValue);
+void encode_rgb_to_rmt(uint32_t rgbColor, rmt_data_t *encodedOutput);
+void run_startup_test();
+float convert_sample_to_level(uint8_t audioSample);
 
 void setup() {
   Serial.begin(115200);
   delay(500);
 
-  sample_period_us = 1000000UL / AUDIO_SAMPLE_RATE;
+  g_audioSamplePeriodUs = 1000000UL / AUDIO_SAMPLE_RATE;
 
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
@@ -65,7 +68,7 @@ void setup() {
   setup_RMT();
 
   Serial.println("SETUP STAGE: speaker + LED hardware test starting");
-  run_setup_stage();
+  run_startup_test();
 
   #if HAS_AUDIO_ARRAY
   Serial.println("AUDIO ARRAY: playback");
@@ -107,82 +110,86 @@ void setup_RMT() {
   digitalWrite(LED_PIN, LOW);
 }
 
-void play_square_wave_once(float frequency_hz, uint32_t duration_ms) {
-  uint32_t total_samples = (duration_ms * AUDIO_SAMPLE_RATE) / 1000U;
-  if (total_samples == 0U) {
-    total_samples = 1U;
+void update_PWM(uint8_t pwmValue) {
+  ledcWriteChannel(PWM_CHANNEL, pwmValue);
+}
+
+void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs) {
+  uint32_t totalSampleCount = (toneDurationMs * AUDIO_SAMPLE_RATE) / 1000U;
+  if (totalSampleCount == 0U) {
+    totalSampleCount = 1U;
   }
 
-  float phase = 0.0f;
-  float phase_step = frequency_hz / (float)AUDIO_SAMPLE_RATE;
+  float phaseAccumulator = 0.0f;
+  float phaseIncrement = toneFrequencyHz / (float)AUDIO_SAMPLE_RATE;
 
-  for (uint32_t i = 0; i < total_samples; ++i) {
-    uint8_t sample = (phase < 0.5f) ? 255U : 0U;
-    ledcWriteChannel(PWM_CHANNEL, sample);
-    delayMicroseconds(sample_period_us);
+  for (uint32_t sampleIndex = 0; sampleIndex < totalSampleCount; ++sampleIndex) {
+    uint8_t pwmSample = (phaseAccumulator < 0.5f) ? 255U : 0U;
+    update_PWM(pwmSample);
+    delayMicroseconds(g_audioSamplePeriodUs);
 
-    phase += phase_step;
-    if (phase >= 1.0f) {
-      phase -= 1.0f;
+    phaseAccumulator += phaseIncrement;
+    if (phaseAccumulator >= 1.0f) {
+      phaseAccumulator -= 1.0f;
     }
   }
 }
 
 void play_audio_array_once() {
   #if HAS_AUDIO_ARRAY
-  uint32_t sample_count = sizeof(sampleArray) / sizeof(sampleArray[0]);
-  uint32_t samples_per_led_frame = AUDIO_SAMPLE_RATE / LED_UPDATE_HZ;
-  if (samples_per_led_frame == 0U) {
-    samples_per_led_frame = 1U;
+  uint32_t totalAudioSamples = sizeof(sampleArray) / sizeof(sampleArray[0]);
+  uint32_t samplesPerLedRefresh = AUDIO_SAMPLE_RATE / LED_UPDATE_HZ;
+  if (samplesPerLedRefresh == 0U) {
+    samplesPerLedRefresh = 1U;
   }
 
-  uint32_t window_peak = 0U;
-  uint32_t latched_peak = 0U;
-  uint32_t samples_in_window = 0U;
+  uint32_t currentWindowPeak = 0U;
+  uint32_t heldPeak = 0U;
+  uint32_t samplesAccumulatedInWindow = 0U;
 
-  for (uint32_t i = 0; i < sample_count; ++i) {
-    uint8_t sample = sampleArray[i] & 0xFFU;
-    uint32_t centered = (sample > 127U) ? (sample - 127U) : (127U - sample);
-    if (centered > window_peak) {
-      window_peak = centered;
+  for (uint32_t sampleIndex = 0; sampleIndex < totalAudioSamples; ++sampleIndex) {
+    uint8_t pwmSample = sampleArray[sampleIndex] & 0xFFU;
+    uint32_t centeredMagnitude = (pwmSample > 127U) ? (pwmSample - 127U) : (127U - pwmSample);
+    if (centeredMagnitude > currentWindowPeak) {
+      currentWindowPeak = centeredMagnitude;
     }
 
-    ledcWriteChannel(PWM_CHANNEL, sample);
-    delayMicroseconds(sample_period_us);
+    update_PWM(pwmSample);
+    delayMicroseconds(g_audioSamplePeriodUs);
 
-    ++samples_in_window;
-    if (samples_in_window >= samples_per_led_frame) {
-      if (window_peak > latched_peak) {
-        latched_peak = window_peak;
-      } else if (latched_peak > PEAK_DECAY_PER_FRAME) {
-        latched_peak -= PEAK_DECAY_PER_FRAME;
+    ++samplesAccumulatedInWindow;
+    if (samplesAccumulatedInWindow >= samplesPerLedRefresh) {
+      if (currentWindowPeak > heldPeak) {
+        heldPeak = currentWindowPeak;
+      } else if (heldPeak > PEAK_DECAY_PER_FRAME) {
+        heldPeak -= PEAK_DECAY_PER_FRAME;
       } else {
-        latched_peak = 0U;
+        heldPeak = 0U;
       }
 
-      float normalized_level = sample_to_level((uint8_t)(127U + window_peak));
-      uint32_t lit_count = (uint32_t)(normalized_level * (float)NUM_LEDS + 0.5f);
-      if (lit_count > NUM_LEDS) {
-        lit_count = NUM_LEDS;
+      float normalizedAudioLevel = convert_sample_to_level((uint8_t)(127U + currentWindowPeak));
+      uint32_t illuminatedLedCount = (uint32_t)(normalizedAudioLevel * (float)NUM_LEDS + 0.5f);
+      if (illuminatedLedCount > NUM_LEDS) {
+        illuminatedLedCount = NUM_LEDS;
       }
 
-      uint32_t peak_led = NUM_LEDS;
-      if (latched_peak > 0U) {
-        peak_led = (uint32_t)(((float)latched_peak / 128.0f) * (float)NUM_LEDS);
-        if (peak_led >= NUM_LEDS) {
-          peak_led = NUM_LEDS - 1U;
+      uint32_t peakIndicatorLed = NUM_LEDS;
+      if (heldPeak > 0U) {
+        peakIndicatorLed = (uint32_t)(((float)heldPeak / 128.0f) * (float)NUM_LEDS);
+        if (peakIndicatorLed >= NUM_LEDS) {
+          peakIndicatorLed = NUM_LEDS - 1U;
         }
       }
 
-      build_meter_frame(lit_count, level_color(normalized_level), peak_led);
-      send_led_frame();
+      build_meter_led_pattern(illuminatedLedCount, compute_level_color(normalizedAudioLevel), peakIndicatorLed);
+      transmit_led_signals();
 
-      window_peak = 0U;
-      samples_in_window = 0U;
+      currentWindowPeak = 0U;
+      samplesAccumulatedInWindow = 0U;
     }
   }
 
-  clear_leds();
+  clear_led_strip();
   #endif
 }
 
@@ -193,131 +200,135 @@ void stop_audio_output() {
   digitalWrite(AUDIO_PIN, LOW);
 }
 
-void build_single_led_frame(uint32_t active_index, uint32_t color) {
-  for (uint32_t i = 0; i < NUM_LEDS; ++i) {
-    uint32_t pixel_color = (i == active_index) ? color : 0U;
-    encode_color_to_rmt(pixel_color, &led_frame[i * 24]);
+void build_single_led_pattern(uint32_t targetLedIndex, uint32_t rgbColor) {
+  for (uint32_t ledIndex = 0; ledIndex < NUM_LEDS; ++ledIndex) {
+    uint32_t ledColor = (ledIndex == targetLedIndex) ? rgbColor : 0U;
+    encode_rgb_to_rmt(ledColor, &g_ledEncodedFrame[ledIndex * 24]);
   }
 }
 
-void build_meter_frame(uint32_t lit_count, uint32_t color, uint32_t peak_index) {
-  uint32_t peak_color = make_color(
-    scale_brightness(255U),
-    scale_brightness(255U),
-    scale_brightness(255U)
-  );
-  uint32_t dim_color = make_color(
-    (uint8_t)(((color >> 16) & 0xFFU) / 8U),
-    (uint8_t)(((color >> 8) & 0xFFU) / 8U),
-    (uint8_t)((color & 0xFFU) / 8U)
+void build_meter_led_pattern(uint32_t activeLedCount, uint32_t meterColor, uint32_t peakLedIndex) {
+  uint32_t peakMarkerColor = pack_rgb(
+    apply_brightness_limit(255U),
+    apply_brightness_limit(255U),
+    apply_brightness_limit(255U)
   );
 
-  for (uint32_t i = 0; i < NUM_LEDS; ++i) {
-    uint32_t pixel_color = 0U;
+  uint32_t dimStepColor = pack_rgb(
+    (uint8_t)(((meterColor >> 16) & 0xFFU) / 8U),
+    (uint8_t)(((meterColor >> 8) & 0xFFU) / 8U),
+    (uint8_t)((meterColor & 0xFFU) / 8U)
+  );
 
-    if (i < lit_count) {
-      pixel_color = color;
-    } else if (i == lit_count && lit_count < NUM_LEDS) {
-      pixel_color = dim_color;
+  for (uint32_t ledIndex = 0; ledIndex < NUM_LEDS; ++ledIndex) {
+    uint32_t ledColor = 0U;
+
+    if (ledIndex < activeLedCount) {
+      ledColor = meterColor;
+    } else if (ledIndex == activeLedCount && activeLedCount < NUM_LEDS) {
+      ledColor = dimStepColor;
     }
 
-    if (peak_index < NUM_LEDS && i == peak_index) {
-      pixel_color = peak_color;
+    if (peakLedIndex < NUM_LEDS && ledIndex == peakLedIndex) {
+      ledColor = peakMarkerColor;
     }
 
-    encode_color_to_rmt(pixel_color, &led_frame[i * 24]);
+    encode_rgb_to_rmt(ledColor, &g_ledEncodedFrame[ledIndex * 24]);
   }
 }
 
-void send_led_frame() {
-  while (!rmtWrite(LED_PIN, led_frame, NUM_LEDS * 24, 100)) {
+void transmit_led_signals() {
+  while (!rmtWrite(LED_PIN, g_ledEncodedFrame, NUM_LEDS * 24, 100)) {
     delay(1);
   }
 }
 
-void clear_leds() {
-  build_single_led_frame(NUM_LEDS, 0U);
-  send_led_frame();
+void clear_led_strip() {
+  build_single_led_pattern(NUM_LEDS, 0U);
+  transmit_led_signals();
 }
 
-uint32_t make_color(uint8_t r, uint8_t g, uint8_t b) {
-  return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+uint32_t pack_rgb(uint8_t redValue, uint8_t greenValue, uint8_t blueValue) {
+  return ((uint32_t)redValue << 16) | ((uint32_t)greenValue << 8) | (uint32_t)blueValue;
 }
 
-uint32_t wheel_color(uint8_t pos) {
-  pos = 255U - pos;
-  if (pos < 85U) {
-    return make_color(255U - pos * 3U, 0U, pos * 3U);
-  }
-  if (pos < 170U) {
-    pos -= 85U;
-    return make_color(0U, pos * 3U, 255U - pos * 3U);
+uint32_t color_wheel(uint8_t wheelPosition) {
+  wheelPosition = 255U - wheelPosition;
+
+  if (wheelPosition < 85U) {
+    return pack_rgb(255U - wheelPosition * 3U, 0U, wheelPosition * 3U);
   }
 
-  pos -= 170U;
-  return make_color(pos * 3U, 255U - pos * 3U, 0U);
-}
-
-uint32_t level_color(float normalized_level) {
-  if (normalized_level < 0.0f) {
-    normalized_level = 0.0f;
-  } else if (normalized_level > 1.0f) {
-    normalized_level = 1.0f;
+  if (wheelPosition < 170U) {
+    wheelPosition -= 85U;
+    return pack_rgb(0U, wheelPosition * 3U, 255U - wheelPosition * 3U);
   }
 
-  uint8_t red = scale_brightness((uint8_t)(255.0f * normalized_level));
-  uint8_t green = scale_brightness((uint8_t)(255.0f * (1.0f - fabsf(normalized_level - 0.5f) * 1.6f)));
-  uint8_t blue = scale_brightness((uint8_t)(180.0f * (1.0f - normalized_level)));
-
-  return make_color(red, green, blue);
+  wheelPosition -= 170U;
+  return pack_rgb(wheelPosition * 3U, 255U - wheelPosition * 3U, 0U);
 }
 
-uint8_t scale_brightness(uint8_t channel_value) {
-  return (uint8_t)(((uint32_t)channel_value * LED_BRIGHTNESS_SCALE) / 255U);
+uint32_t compute_level_color(float normalizedAudioLevel) {
+  if (normalizedAudioLevel < 0.0f) {
+    normalizedAudioLevel = 0.0f;
+  } else if (normalizedAudioLevel > 1.0f) {
+    normalizedAudioLevel = 1.0f;
+  }
+
+  uint8_t redComponent = apply_brightness_limit((uint8_t)(255.0f * normalizedAudioLevel));
+  uint8_t greenComponent = apply_brightness_limit((uint8_t)(255.0f * (1.0f - fabsf(normalizedAudioLevel - 0.5f) * 1.6f)));
+  uint8_t blueComponent = apply_brightness_limit((uint8_t)(180.0f * (1.0f - normalizedAudioLevel)));
+
+  return pack_rgb(redComponent, greenComponent, blueComponent);
 }
 
-void encode_color_to_rmt(uint32_t color, rmt_data_t *out) {
-  uint8_t g = (uint8_t)((color >> 8) & 0xFFU);
-  uint8_t r = (uint8_t)((color >> 16) & 0xFFU);
-  uint8_t b = (uint8_t)(color & 0xFFU);
-  uint8_t bytes[3] = {g, r, b};
+uint8_t apply_brightness_limit(uint8_t rawChannelValue) {
+  return (uint8_t)(((uint32_t)rawChannelValue * LED_BRIGHTNESS_SCALE) / 255U);
+}
 
-  int idx = 0;
-  for (int byte_i = 0; byte_i < 3; ++byte_i) {
-    for (int bit = 7; bit >= 0; --bit) {
-      bool one = ((bytes[byte_i] >> bit) & 0x01U) != 0;
+void encode_rgb_to_rmt(uint32_t rgbColor, rmt_data_t *encodedOutput) {
+  uint8_t greenByte = (uint8_t)((rgbColor >> 8) & 0xFFU);
+  uint8_t redByte = (uint8_t)((rgbColor >> 16) & 0xFFU);
+  uint8_t blueByte = (uint8_t)(rgbColor & 0xFFU);
+  uint8_t colorBytes[3] = {greenByte, redByte, blueByte};
 
-      if (one) {
-        out[idx].level0 = 1;
-        out[idx].duration0 = 8;
-        out[idx].level1 = 0;
-        out[idx].duration1 = 4;
+  int encodedIndex = 0;
+  for (int byteIndex = 0; byteIndex < 3; ++byteIndex) {
+    for (int bitIndex = 7; bitIndex >= 0; --bitIndex) {
+      bool isOneBit = ((colorBytes[byteIndex] >> bitIndex) & 0x01U) != 0;
+
+      if (isOneBit) {
+        encodedOutput[encodedIndex].level0 = 1;
+        encodedOutput[encodedIndex].duration0 = 8;
+        encodedOutput[encodedIndex].level1 = 0;
+        encodedOutput[encodedIndex].duration1 = 4;
       } else {
-        out[idx].level0 = 1;
-        out[idx].duration0 = 4;
-        out[idx].level1 = 0;
-        out[idx].duration1 = 8;
+        encodedOutput[encodedIndex].level0 = 1;
+        encodedOutput[encodedIndex].duration0 = 4;
+        encodedOutput[encodedIndex].level1 = 0;
+        encodedOutput[encodedIndex].duration1 = 8;
       }
-      ++idx;
+
+      ++encodedIndex;
     }
   }
 }
 
-void run_setup_stage() {
-  clear_leds();
+void run_startup_test() {
+  clear_led_strip();
 
   play_square_wave_once(SPEAKER_TEST_HZ, SPEAKER_TEST_MS);
   stop_audio_output();
 
-  clear_leds();
+  clear_led_strip();
 }
 
-float sample_to_level(uint8_t sample) {
-  float centered = fabsf(((float)sample - 127.5f) / 127.5f);
-  if (centered < MIN_AUDIO_LEVEL) {
+float convert_sample_to_level(uint8_t audioSample) {
+  float centeredLevel = fabsf(((float)audioSample - 127.5f) / 127.5f);
+  if (centeredLevel < MIN_AUDIO_LEVEL) {
     return 0.0f;
   }
 
-  float normalized = (centered - MIN_AUDIO_LEVEL) / (1.0f - MIN_AUDIO_LEVEL);
-  return sqrtf(normalized);
+  float normalizedLevel = (centeredLevel - MIN_AUDIO_LEVEL) / (1.0f - MIN_AUDIO_LEVEL);
+  return sqrtf(normalizedLevel);
 }
