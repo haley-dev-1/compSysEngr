@@ -1,52 +1,74 @@
-#include <Arduino.h>
-#include <math.h>
+/* CSCE491 Michael Stewart & Haley Lind 
+ * Project 4 - Audio & LED control w/ PWM
+ * 
+*/
+
+
+#include <stdint.h> // UINT32
+#include <Arduino.h> //REGSETBIT
+#include <math.h> // mathematics
 
 #if __has_include("array.h")
-#include "array.h"
-#define HAS_AUDIO_ARRAY 1
+  #include "array.h"
+  #define AUDIO_FILE_RECEIVED 1
 #else
-#define HAS_AUDIO_ARRAY 0
+  #define AUDIO_FILE_RECEIVED 0
 #endif
 
-#define AUDIO_PIN 33
-#define LED_PIN 14
+// in this lab, All register addresses must be named using #define, e.g.
+#define LEDC_TIMER0_CONF_REG 0x600190A0 // set reference clock, divider, and duty cycle width register address purpose
+#define LEDC_CONF_REG 0x600190D0 //Enables and selects LEDC clock
+#define LEDC_CH0_CONF0_REG 0x60019000 //idle value, enable, select timer
+#define LEDC_CH0_CONF1_REG 0x6001900C //commits configuration changes
+#define LEDC_CH0_DUTY_REG 0x60019008 // duty cycle
+#define LEDC_INT_RAW_REG 0x600190C0 //interrupt status
+#define LEDC_INT_CLR_REG 0x600190CC //clear interrupt
+#define AUDIO_PIN 33 // CORRECT! 
+#define LED_PIN 14 // CORRECT!
+#define PWM_CHANNEL 0 // Channel 0 select
+#define PWM_RES_BITS 8 // channel 8 select
+#define AUDIO_PWM_CARRIER_HZ 80000U // ideal for PWM carrier (HZ)
+#define LEDC_INT_CLR_REG 0x600190CC //clear interrupt
+// global registers for setup_RMT that allow the RMT peripheral to be enabled and taken out of reset.
+#define SYSTEM_PERIP_CLK_ENO_REG 0x600C0018 // turns on RMT
+#define SYSTEM_PERIP_RST_ENO_REG 0x600C0020 // disable reset
+#define SYSTEM_PERIP_CLK_EN0_REG 0x600C0018 // turns on RMT (lab steup says 0x0018... I'm confused) #TODO
+#define SYSTEM_PERIP_RST_EN0_REG 0x600C0020 // disable reset
+// are used to configure RMT-specific settings 
+#define RMT_SYS_CONF_REG  0x600160C0 // enable RMT 
+#define RMT_CH0_CONF0_REG 0x60016020 // set clock divider, disable carrier
 
-#define PWM_CHANNEL 0
-#define PWM_RES_BITS 8
-#define AUDIO_PWM_CARRIER_HZ 80000U
-
-#define NUM_LEDS 100
-#define COLOR_STEPS 96
+#define NUM_LEDS 100 // 10x10 array to iterate through
+#define COLOR_STEPS 76 // arbitrary tbh
 #define COLOR_STEP_DELAY_MS 20
 #define SPEAKER_TEST_HZ 700.0f
 #define SPEAKER_TEST_MS 150U
 #define LED_UPDATE_HZ 100U
 #define MIN_AUDIO_LEVEL 0.02f
 #define PEAK_DECAY_PER_FRAME 2
-#define LED_BRIGHTNESS_SCALE 48U
+#define LED_BRIGHTNESS_SCALE 28U // don't go up beyond 50 if you want your eyes to stay
 
-#if HAS_AUDIO_ARRAY
+#if AUDIO_FILE_RECEIVED
 #define AUDIO_SAMPLE_RATE sampleRate
 #else
-#define AUDIO_SAMPLE_RATE 16000
+#define AUDIO_SAMPLE_RATE 16000 // alex said 1600 is ideal
 #endif
 
-static uint32_t g_audioSamplePeriodUs;
+////////////////////// function prototypes ////////////////////////////////
+static uint32_t g_audioSamplePeriodUs;  // static so no share between files
 static rmt_data_t g_ledEncodedFrame[NUM_LEDS * 24];
-
-void setup_RMT();
-void setup_LEDC();
-void update_PWM(uint8_t pwmValue);
+/* required by lab sheet */
+void setup_RMT(); 
+void setup_LEDC(); 
+void update_PWM(uint8_t pwmValue); 
 void transmit_led_signals();
-
+/* ********************* */
 void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs);
 void play_audio_array_once();
 void stop_audio_output();
-
 void build_single_led_pattern(uint32_t targetLedIndex, uint32_t rgbColor);
 void build_meter_led_pattern(uint32_t activeLedCount, uint32_t meterColor, uint32_t peakLedIndex);
 void clear_led_strip();
-
 uint32_t pack_rgb(uint8_t redValue, uint8_t greenValue, uint8_t blueValue);
 uint32_t color_wheel(uint8_t wheelPosition);
 uint32_t compute_level_color(float normalizedAudioLevel);
@@ -54,7 +76,9 @@ uint8_t apply_brightness_limit(uint8_t rawChannelValue);
 void encode_rgb_to_rmt(uint32_t rgbColor, rmt_data_t *encodedOutput);
 void run_startup_test();
 float convert_sample_to_level(uint8_t audioSample);
+////////////////////////////////////////////////////////////////
 
+//////////////////// SET UP AND LOOP FUNCTIONS //////////////////////////
 void setup() {
   Serial.begin(115200);
   delay(500);
@@ -63,33 +87,38 @@ void setup() {
 
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
+ 
+  setup_LEDC(); // required
+  setup_RMT(); // required
 
-  setup_LEDC();
-  setup_RMT();
-
-  Serial.println("SETUP STAGE: speaker + LED hardware test starting");
+  Serial.println("[SETUP STAGE] speaker + LED hardware test starting");
   run_startup_test();
 
-  #if HAS_AUDIO_ARRAY
-  Serial.println("AUDIO ARRAY: playback");
-  setup_LEDC();
-  play_audio_array_once();
-  stop_audio_output();
+  #if AUDIO_FILE_RECEIVED
+    // GOOD TO GO
+    Serial.println("[AUDIO ARRAY] playback");
+    setup_LEDC();
+    play_audio_array_once();
+    stop_audio_output();
   #else
-  Serial.println("AUDIO: file not found");
-  Serial.println("AUDIO: skipping playback");
+    Serial.println("[AUDIO] file not found");
+    Serial.println("[AUDIO] skipping playback");
   #endif
 
-  Serial.println("SETUP STAGE COMPLETE");
+  Serial.println("[SETUP] SETUP STAGE COMPLETE"); // esiapimasointdcoeihm :P
 }
 
 void loop() {
-  delay(1000);
+  delay(100);
 }
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+//////////////////////// SETUP LEDC AND RMT //////////////////////////////////////////
 
 void setup_LEDC() {
   if (!ledcAttachChannel(AUDIO_PIN, AUDIO_PWM_CARRIER_HZ, PWM_RES_BITS, PWM_CHANNEL)) {
-    Serial.println("LEDC attach failed!");
+    Serial.println("[FAIL] LEDC attach failed!");
     while (true) {
       delay(1000);
     }
@@ -99,106 +128,119 @@ void setup_LEDC() {
 }
 
 void setup_RMT() {
+  
   if (!rmtInit(LED_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000)) {
-    Serial.println("RMT init failed!");
-    while (true) {
-      delay(1000);
-    }
+     //
+     Serial.println("[FAIL] RMT init failed!");
+     
+     while (true) {
+       delay(1000);
+     }
   }
-
-  rmtSetEOT(LED_PIN, 0);
-  digitalWrite(LED_PIN, LOW);
+rmtSetEOT(LED_PIN, 0);
+digitalWrite(LED_PIN, LOW);
 }
+
+///////////////////////////////////////////////////////////////////////////////////
+
 
 void update_PWM(uint8_t pwmValue) {
+  
+  
   ledcWriteChannel(PWM_CHANNEL, pwmValue);
+
+  // ledcWriteChannel(PWM_CHANNEL)
 }
+
 
 void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs) {
+  
   uint32_t totalSampleCount = (toneDurationMs * AUDIO_SAMPLE_RATE) / 1000U;
-  if (totalSampleCount == 0U) {
-    totalSampleCount = 1U;
-  }
+  
+  if (totalSampleCount == 0U) { totalSampleCount = 1U; }
 
-  float phaseAccumulator = 0.0f;
+   float phaseAccumulator = 0.0f;
   float phaseIncrement = toneFrequencyHz / (float)AUDIO_SAMPLE_RATE;
 
-  for (uint32_t sampleIndex = 0; sampleIndex < totalSampleCount; ++sampleIndex) {
-    uint8_t pwmSample = (phaseAccumulator < 0.5f) ? 255U : 0U;
-    update_PWM(pwmSample);
-    delayMicroseconds(g_audioSamplePeriodUs);
+    for (uint32_t sampleIndex = 0; sampleIndex < totalSampleCount; ++sampleIndex) {
+      uint8_t pwmSample = (phaseAccumulator < 0.5f) ? 255U : 0U;
+      update_PWM(pwmSample);
+      delayMicroseconds(g_audioSamplePeriodUs);
 
-    phaseAccumulator += phaseIncrement;
-    if (phaseAccumulator >= 1.0f) {
-      phaseAccumulator -= 1.0f;
+      phaseAccumulator += phaseIncrement;
+      if (phaseAccumulator >= 1.0f) {
+        phaseAccumulator -= 1.0f;
+      }
     }
-  }
 }
 
+// This function is contingent on whether we have an audio array in the first place. HAS_AUDIO_ARRAY is dependent on the file array.h being present! Yay preprocessor directives. Very useful in embedded for space saving. And I definitely don't have a hard time with embedded development. Like at all! 
 void play_audio_array_once() {
-  #if HAS_AUDIO_ARRAY
-  uint32_t totalAudioSamples = sizeof(sampleArray) / sizeof(sampleArray[0]);
-  uint32_t samplesPerLedRefresh = AUDIO_SAMPLE_RATE / LED_UPDATE_HZ;
-  if (samplesPerLedRefresh == 0U) {
-    samplesPerLedRefresh = 1U;
-  }
-
-  uint32_t currentWindowPeak = 0U;
-  uint32_t heldPeak = 0U;
-  uint32_t samplesAccumulatedInWindow = 0U;
-
-  for (uint32_t sampleIndex = 0; sampleIndex < totalAudioSamples; ++sampleIndex) {
-    uint8_t pwmSample = sampleArray[sampleIndex] & 0xFFU;
-    uint32_t centeredMagnitude = (pwmSample > 127U) ? (pwmSample - 127U) : (127U - pwmSample);
-    if (centeredMagnitude > currentWindowPeak) {
-      currentWindowPeak = centeredMagnitude;
+  #if AUDIO_FILE_RECEIVED
+    uint32_t totalAudioSamples = sizeof(sampleArray) / sizeof(sampleArray[0]);
+    uint32_t samplesPerLedRefresh = AUDIO_SAMPLE_RATE / LED_UPDATE_HZ;
+    if (samplesPerLedRefresh == 0U) {
+      samplesPerLedRefresh = 1U;
     }
 
-    update_PWM(pwmSample);
-    delayMicroseconds(g_audioSamplePeriodUs);
+        uint32_t currentWindowPeak = 0U;
+        uint32_t heldPeak = 0U;
+        uint32_t samplesAccumulatedInWindow = 0U; // 
 
-    ++samplesAccumulatedInWindow;
-    if (samplesAccumulatedInWindow >= samplesPerLedRefresh) {
-      if (currentWindowPeak > heldPeak) {
-        heldPeak = currentWindowPeak;
-      } else if (heldPeak > PEAK_DECAY_PER_FRAME) {
-        heldPeak -= PEAK_DECAY_PER_FRAME;
-      } else {
-        heldPeak = 0U;
+    for (uint32_t sampleIndex = 0; sampleIndex < totalAudioSamples; ++sampleIndex) {
+      uint8_t pwmSample = sampleArray[sampleIndex] & 0xFFU;
+      uint32_t centeredMagnitude = (pwmSample > 127U) ? (pwmSample - 127U) : (127U - pwmSample);
+      if (centeredMagnitude > currentWindowPeak) {
+        currentWindowPeak = centeredMagnitude;
       }
 
-      float normalizedAudioLevel = convert_sample_to_level((uint8_t)(127U + currentWindowPeak));
-      uint32_t illuminatedLedCount = (uint32_t)(normalizedAudioLevel * (float)NUM_LEDS + 0.5f);
-      if (illuminatedLedCount > NUM_LEDS) {
-        illuminatedLedCount = NUM_LEDS;
-      }
+      update_PWM(pwmSample);
+      delayMicroseconds(g_audioSamplePeriodUs);
 
-      uint32_t peakIndicatorLed = NUM_LEDS;
-      if (heldPeak > 0U) {
-        peakIndicatorLed = (uint32_t)(((float)heldPeak / 128.0f) * (float)NUM_LEDS);
-        if (peakIndicatorLed >= NUM_LEDS) {
-          peakIndicatorLed = NUM_LEDS - 1U;
+      ++samplesAccumulatedInWindow;
+      if (samplesAccumulatedInWindow >= samplesPerLedRefresh) {
+        if (currentWindowPeak > heldPeak) {
+          heldPeak = currentWindowPeak;
+        } else if (heldPeak > PEAK_DECAY_PER_FRAME) {
+          heldPeak -= PEAK_DECAY_PER_FRAME;
+        } else {
+          heldPeak = 0U;
         }
+
+        float normalizedAudioLevel = convert_sample_to_level((uint8_t)(127U + currentWindowPeak));
+        uint32_t illuminatedLedCount = (uint32_t)(normalizedAudioLevel * (float)NUM_LEDS + 0.5f);
+        if (illuminatedLedCount > NUM_LEDS) {
+          illuminatedLedCount = NUM_LEDS;
+        }
+
+        uint32_t peakIndicatorLed = NUM_LEDS;
+        if (heldPeak > 0U) {
+          peakIndicatorLed = (uint32_t)(((float)heldPeak / 128.0f) * (float)NUM_LEDS);
+          if (peakIndicatorLed >= NUM_LEDS) {
+            peakIndicatorLed = NUM_LEDS - 1U;
+          }
+        }
+
+        build_meter_led_pattern(illuminatedLedCount, compute_level_color(normalizedAudioLevel), peakIndicatorLed);
+        transmit_led_signals();
+
+        currentWindowPeak = 0U;
+        samplesAccumulatedInWindow = 0U;
       }
-
-      build_meter_led_pattern(illuminatedLedCount, compute_level_color(normalizedAudioLevel), peakIndicatorLed);
-      transmit_led_signals();
-
-      currentWindowPeak = 0U;
-      samplesAccumulatedInWindow = 0U;
     }
-  }
 
-  clear_led_strip();
-  #endif
+    clear_led_strip();
+  #endif // disappears if no meet conditional
 }
 
 void stop_audio_output() {
-  ledcWriteChannel(PWM_CHANNEL, 0);
+  ledcWriteChannel(PWM_CHANNEL, 0); // write 0 to pwm
   ledcDetach(AUDIO_PIN);
   pinMode(AUDIO_PIN, OUTPUT);
   digitalWrite(AUDIO_PIN, LOW);
 }
+
+//////////////////////////////////// LED /////////////////////////////////////////
 
 void build_single_led_pattern(uint32_t targetLedIndex, uint32_t rgbColor) {
   for (uint32_t ledIndex = 0; ledIndex < NUM_LEDS; ++ledIndex) {
@@ -237,12 +279,14 @@ void build_meter_led_pattern(uint32_t activeLedCount, uint32_t meterColor, uint3
   }
 }
 
+// tramsmits
 void transmit_led_signals() {
   while (!rmtWrite(LED_PIN, g_ledEncodedFrame, NUM_LEDS * 24, 100)) {
     delay(1);
   }
 }
 
+// clears the strip - example use is in reset of board.
 void clear_led_strip() {
   build_single_led_pattern(NUM_LEDS, 0U);
   transmit_led_signals();
@@ -314,14 +358,17 @@ void encode_rgb_to_rmt(uint32_t rgbColor, rmt_data_t *encodedOutput) {
   }
 }
 
+/////////////////////////// START UP TEST /////////////////////////////////////////
+// tests the audio - can tell that the program will work usually just from this.
 void run_startup_test() {
   clear_led_strip();
 
-  play_square_wave_once(SPEAKER_TEST_HZ, SPEAKER_TEST_MS);
+  play_square_wave_once(SPEAKER_TEST_HZ, SPEAKER_TEST_MS); // beeeeeep
   stop_audio_output();
 
   clear_led_strip();
 }
+//////////////////////////////////////////////////////////////////////////////////
 
 float convert_sample_to_level(uint8_t audioSample) {
   float centeredLevel = fabsf(((float)audioSample - 127.5f) / 127.5f);
