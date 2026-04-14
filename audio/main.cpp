@@ -39,8 +39,6 @@
 #define RMT_CH0_CONF0_REG 0x60016020 // set clock divider, disable carrier
 
 #define NUM_LEDS 100 // 10x10 array to iterate through
-#define COLOR_STEPS 76 // arbitrary tbh
-#define COLOR_STEP_DELAY_MS 20
 #define SPEAKER_TEST_HZ 700.0f
 #define SPEAKER_TEST_MS 150U
 #define LED_UPDATE_HZ 100U
@@ -63,9 +61,9 @@ void setup_LEDC();
 void update_PWM(uint8_t pwmValue); 
 void transmit_led_signals();
 /* ********************* */
-void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs);
-void play_audio_array_once();
-void stop_audio_output();
+void play_sound_once(float toneFrequencyHz, uint32_t toneDurationMs);
+void play_audio_file();
+void stop_sound();
 void build_single_led_pattern(uint32_t targetLedIndex, uint32_t rgbColor);
 void build_meter_led_pattern(uint32_t activeLedCount, uint32_t meterColor, uint32_t peakLedIndex);
 void clear_led_strip();
@@ -98,14 +96,13 @@ void setup() {
     // GOOD TO GO
     Serial.println("[AUDIO ARRAY] playback");
     setup_LEDC();
-    play_audio_array_once();
-    stop_audio_output();
+    play_audio_file();
+    stop_sound();
   #else
-    Serial.println("[AUDIO] file not found");
-    Serial.println("[AUDIO] skipping playback");
+    Serial.println("[AUDIO] fnf");
   #endif
 
-  Serial.println("[SETUP] SETUP STAGE COMPLETE"); // esiapimasointdcoeihm :P
+  Serial.println("[SUCCESS] SETUP STAGE COMPLETE"); // esiapimasointdcoeihm :P
 }
 
 void loop() {
@@ -118,7 +115,7 @@ void loop() {
 
 void setup_LEDC() {
   if (!ledcAttachChannel(AUDIO_PIN, AUDIO_PWM_CARRIER_HZ, PWM_RES_BITS, PWM_CHANNEL)) {
-    Serial.println("[FAIL] LEDC attach failed!");
+    Serial.println("[FAIL] LEDC setup failed!");
     while (true) {
       delay(1000);
     }
@@ -153,7 +150,7 @@ void update_PWM(uint8_t pwmValue) {
 }
 
 
-void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs) {
+void play_sound_once(float toneFrequencyHz, uint32_t toneDurationMs) {
   
   uint32_t totalSampleCount = (toneDurationMs * AUDIO_SAMPLE_RATE) / 1000U;
   
@@ -175,7 +172,7 @@ void play_square_wave_once(float toneFrequencyHz, uint32_t toneDurationMs) {
 }
 
 // This function is contingent on whether we have an audio array in the first place. HAS_AUDIO_ARRAY is dependent on the file array.h being present! Yay preprocessor directives. Very useful in embedded for space saving. And I definitely don't have a hard time with embedded development. Like at all! 
-void play_audio_array_once() {
+void play_audio_file() {
   #if AUDIO_FILE_RECEIVED
     uint32_t totalAudioSamples = sizeof(sampleArray) / sizeof(sampleArray[0]);
     uint32_t samplesPerLedRefresh = AUDIO_SAMPLE_RATE / LED_UPDATE_HZ;
@@ -233,7 +230,7 @@ void play_audio_array_once() {
   #endif // disappears if no meet conditional
 }
 
-void stop_audio_output() {
+void stop_sound() {
   ledcWriteChannel(PWM_CHANNEL, 0); // write 0 to pwm
   ledcDetach(AUDIO_PIN);
   pinMode(AUDIO_PIN, OUTPUT);
@@ -363,8 +360,8 @@ void encode_rgb_to_rmt(uint32_t rgbColor, rmt_data_t *encodedOutput) {
 void run_startup_test() {
   clear_led_strip();
 
-  play_square_wave_once(SPEAKER_TEST_HZ, SPEAKER_TEST_MS); // beeeeeep
-  stop_audio_output();
+  play_sound_once(SPEAKER_TEST_HZ, SPEAKER_TEST_MS); // beeeeeep
+  stop_sound();
 
   clear_led_strip();
 }
