@@ -16,6 +16,11 @@
 #endif
 
 // in this lab, All register addresses must be named using #define, e.g.
+#define REG_WRITE(addr, val) (*(volatile uint32_t *)(addr) = (uint32_t)(val))
+#define REG_READ(addr)       (*(volatile uint32_t *)(addr))
+#define REG_SET_BIT(addr, mask) REG_WRITE((addr), REG_READ(addr) | (uint32_t)(mask))
+#define REG_CLR_BIT(addr, mask) REG_WRITE((addr), REG_READ(addr) & ~(uint32_t)(mask))
+
 #define LEDC_TIMER0_CONF_REG 0x600190A0 // set reference clock, divider, and duty cycle width register address purpose
 #define LEDC_CONF_REG 0x600190D0 //Enables and selects LEDC clock
 #define LEDC_CH0_CONF0_REG 0x60019000 //idle value, enable, select timer
@@ -23,20 +28,50 @@
 #define LEDC_CH0_DUTY_REG 0x60019008 // duty cycle
 #define LEDC_INT_RAW_REG 0x600190C0 //interrupt status
 #define LEDC_INT_CLR_REG 0x600190CC //clear interrupt
+#define GPIO_FUNC14_OUT_SEL_CFG_REG 0x6000458C
+#define GPIO_FUNC33_OUT_SEL_CFG_REG 0x600045D8
 #define AUDIO_PIN 33 // CORRECT! 
 #define LED_PIN 14 // CORRECT!
 #define PWM_CHANNEL 0 // Channel 0 select
 #define PWM_RES_BITS 8 // channel 8 select
 #define AUDIO_PWM_CARRIER_HZ 80000U // ideal for PWM carrier (HZ)
-#define LEDC_INT_CLR_REG 0x600190CC //clear interrupt
 // global registers for setup_RMT that allow the RMT peripheral to be enabled and taken out of reset.
-#define SYSTEM_PERIP_CLK_ENO_REG 0x600C0018 // turns on RMT
-#define SYSTEM_PERIP_RST_ENO_REG 0x600C0020 // disable reset
 #define SYSTEM_PERIP_CLK_EN0_REG 0x600C0018 // turns on RMT (lab steup says 0x0018... I'm confused) #TODO
 #define SYSTEM_PERIP_RST_EN0_REG 0x600C0020 // disable reset
 // are used to configure RMT-specific settings 
 #define RMT_SYS_CONF_REG  0x600160C0 // enable RMT 
 #define RMT_CH0_CONF0_REG 0x60016020 // set clock divider, disable carrier
+
+#define SYSTEM_RMT_CLK_EN (1u << 9)
+#define SYSTEM_RMT_RST (1u << 9)
+#define SYSTEM_LEDC_CLK_EN (1u << 11)
+#define SYSTEM_LEDC_RST (1u << 11)
+
+#define LEDC_CLK_EN_BIT (1u << 31)
+#define LEDC_APB_CLK_SEL_BIT (1u << 0)
+#define LEDC_TIMER0_PARA_UP (1u << 25)
+#define LEDC_SIG_OUT_EN_CH0 (1u << 2)
+#define LEDC_PARA_UP_CH0 (1u << 4)
+#define LEDC_DUTY_START_CH0 (1u << 31)
+#define LEDC_TIMER0_OVF_INT_CLR (1u << 0)
+
+#define RMT_APB_FIFO_MASK (1u << 0)
+#define RMT_MEM_CLK_FORCE_ON (1u << 1)
+#define RMT_SCLK_DIV_NUM_SHIFT 8
+#define RMT_SCLK_DIV_NUM_MASK (0xFFu << RMT_SCLK_DIV_NUM_SHIFT)
+#define RMT_CLK_EN (1u << 31)
+#define RMT_DIV_CNT_CH0_SHIFT 8
+#define RMT_DIV_CNT_CH0_MASK (0xFFu << RMT_DIV_CNT_CH0_SHIFT)
+#define RMT_IDLE_OUT_LV_CH0 (1u << 18)
+#define RMT_IDLE_OUT_EN_CH0 (1u << 19)
+#define RMT_CARRIER_EN_CH0 (1u << 20)
+#define RMT_CONF_UPDATE_CH0 (1u << 24)
+
+#define GPIO_MATRIX_OUT_LEDC 73u
+#define GPIO_MATRIX_OUT_RMT 81u
+#define GPIO_FUNC_OUT_SEL_MASK 0x1FFu
+#define GPIO_FUNC_OEN_INV_SEL (1u << 9)
+#define GPIO_FUNC_OEN_SEL (1u << 10)
 
 #define NUM_LEDS 100 // 10x10 array to iterate through
 #define SPEAKER_TEST_HZ 700.0f
@@ -76,6 +111,14 @@ void run_startup_test();
 float convert_sample_to_level(uint8_t audioSample);
 ////////////////////////////////////////////////////////////////
 
+static void connect_gpio_output(uint32_t regAddr, uint32_t funcSel) {
+  uint32_t registerValue = 0U;
+  registerValue &= ~GPIO_FUNC_OEN_INV_SEL;
+  registerValue &= ~GPIO_FUNC_OEN_SEL;
+  registerValue |= (funcSel & GPIO_FUNC_OUT_SEL_MASK);
+  REG_WRITE(regAddr, registerValue);
+}
+
 //////////////////// SET UP AND LOOP FUNCTIONS //////////////////////////
 void setup() {
   Serial.begin(115200);
@@ -114,6 +157,12 @@ void loop() {
 //////////////////////// SETUP LEDC AND RMT //////////////////////////////////////////
 
 void setup_LEDC() {
+  REG_SET_BIT(SYSTEM_PERIP_CLK_EN0_REG, SYSTEM_LEDC_CLK_EN);
+  REG_SET_BIT(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_LEDC_RST);
+  REG_CLR_BIT(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_LEDC_RST);
+  REG_WRITE(LEDC_CONF_REG, LEDC_CLK_EN_BIT | LEDC_APB_CLK_SEL_BIT);
+  REG_WRITE(LEDC_TIMER0_CONF_REG, LEDC_TIMER0_PARA_UP);
+
   if (!ledcAttachChannel(AUDIO_PIN, AUDIO_PWM_CARRIER_HZ, PWM_RES_BITS, PWM_CHANNEL)) {
     Serial.println("[FAIL] LEDC setup failed!");
     while (true) {
@@ -121,11 +170,36 @@ void setup_LEDC() {
     }
   }
 
+  connect_gpio_output(GPIO_FUNC33_OUT_SEL_CFG_REG, GPIO_MATRIX_OUT_LEDC);
+  REG_WRITE(LEDC_INT_CLR_REG, LEDC_TIMER0_OVF_INT_CLR);
+  REG_SET_BIT(LEDC_CH0_CONF0_REG, LEDC_SIG_OUT_EN_CH0 | LEDC_PARA_UP_CH0);
   ledcWriteChannel(PWM_CHANNEL, 0);
+  REG_SET_BIT(LEDC_CH0_CONF1_REG, LEDC_DUTY_START_CH0);
 }
 
 void setup_RMT() {
-  
+  uint32_t registerValue = 0U;
+
+  REG_SET_BIT(SYSTEM_PERIP_CLK_EN0_REG, SYSTEM_RMT_CLK_EN);
+  REG_SET_BIT(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_RMT_RST);
+  REG_CLR_BIT(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_RMT_RST);
+
+  registerValue = REG_READ(RMT_SYS_CONF_REG);
+  registerValue &= ~RMT_APB_FIFO_MASK;
+  registerValue |= RMT_CLK_EN;
+  registerValue |= RMT_MEM_CLK_FORCE_ON;
+  registerValue &= ~RMT_SCLK_DIV_NUM_MASK;
+  REG_WRITE(RMT_SYS_CONF_REG, registerValue);
+
+  registerValue = REG_READ(RMT_CH0_CONF0_REG);
+  registerValue &= ~RMT_CARRIER_EN_CH0;
+  registerValue &= ~RMT_DIV_CNT_CH0_MASK;
+  registerValue |= (1u << RMT_DIV_CNT_CH0_SHIFT);
+  registerValue |= RMT_IDLE_OUT_EN_CH0;
+  registerValue &= ~RMT_IDLE_OUT_LV_CH0;
+  REG_WRITE(RMT_CH0_CONF0_REG, registerValue);
+  REG_SET_BIT(RMT_CH0_CONF0_REG, RMT_CONF_UPDATE_CH0);
+
   if (!rmtInit(LED_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000)) {
      //
      Serial.println("[FAIL] RMT init failed!");
@@ -134,19 +208,20 @@ void setup_RMT() {
        delay(1000);
      }
   }
-rmtSetEOT(LED_PIN, 0);
-digitalWrite(LED_PIN, LOW);
+
+  connect_gpio_output(GPIO_FUNC14_OUT_SEL_CFG_REG, GPIO_MATRIX_OUT_RMT);
+  rmtSetEOT(LED_PIN, 0);
+  digitalWrite(LED_PIN, LOW);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////
 
 
 void update_PWM(uint8_t pwmValue) {
-  
-  
+  REG_WRITE(LEDC_CH0_DUTY_REG, ((uint32_t)pwmValue & 0xFFU) << 4);
+  REG_SET_BIT(LEDC_CH0_CONF0_REG, LEDC_PARA_UP_CH0);
+  REG_SET_BIT(LEDC_CH0_CONF1_REG, LEDC_DUTY_START_CH0);
   ledcWriteChannel(PWM_CHANNEL, pwmValue);
-
-  // ledcWriteChannel(PWM_CHANNEL)
 }
 
 
